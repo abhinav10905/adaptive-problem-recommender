@@ -19,4 +19,4 @@ dependencies = [
 ]
 
 [tool.vercel]
-entrypoint = "src.recommender.main:app"
+entrypoint = "src.index:app"
