@@ -15,6 +15,7 @@ dependencies = [
     "pwdlib[argon2]",
     "PyJWT",
     "email-validator",
+    "python-multipart",
     "requests",
 ]
 
