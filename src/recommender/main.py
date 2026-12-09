@@ -3,6 +3,14 @@ from fastapi import FastAPI
 
 from recommender.users.routes import router as auth_router
 from recommender.users.profile_routes import router as profile_router
+from recommender.users.platform_routes import router as platform_router
+from recommender.integrations.leetcode.routes import (
+    router as leetcode_router,
+)
+from recommender.topic_mastery.routes import (
+    router as topic_mastery_router,
+)
+
 
 app = FastAPI(
     title="Adaptive Problem Recommender",
@@ -12,6 +20,9 @@ app = FastAPI(
 
 app.include_router(auth_router)
 app.include_router(profile_router)
+app.include_router(platform_router)
+app.include_router(leetcode_router)
+app.include_router(topic_mastery_router)
 
 
 @app.get("/")
