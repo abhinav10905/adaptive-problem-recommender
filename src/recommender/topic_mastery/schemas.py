@@ -91,6 +91,22 @@ class ProblemAttemptResponse(BaseModel):
     notes: str | None
 
 
+class ProblemSubmissionCreate(BaseModel):
+    submission_number: int = Field(ge=1)
+    is_accepted: bool
+    submitted_at: datetime | None = None
+
+
+class ProblemSubmissionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    problem_attempt_id: UUID
+    submission_number: int
+    is_accepted: bool
+    submitted_at: datetime
+
+
 class TopicMasteryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -105,7 +121,8 @@ class TopicMasteryResponse(BaseModel):
     accuracy_percentage: float
 
     difficulty_score: float
-    first_attempt_success_percentage: float
+    first_attempt_success_percentage: float | None
+    submission_history_problems: int
     coverage_percentage: float
     consistency_score: float
     recency_score: float

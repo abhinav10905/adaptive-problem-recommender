@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from recommender.database.connection import get_db
 from recommender.database.models import User
 from recommender.users.routes import get_current_user
-
+from uuid import UUID
 from recommender.topic_mastery.schemas import (
     TopicCreate,
     TopicResponse,
@@ -16,6 +16,8 @@ from recommender.topic_mastery.schemas import (
     ProblemAttemptCreate,
     ProblemAttemptResponse,
     TopicMasteryResponse,
+    ProblemSubmissionCreate,
+    ProblemSubmissionResponse,
 )
 
 from recommender.topic_mastery.service import (
@@ -25,6 +27,7 @@ from recommender.topic_mastery.service import (
     get_problems,
     record_attempt,
     get_user_topic_mastery,
+    record_submission,
 )
 
 
@@ -116,6 +119,29 @@ def create_problem_attempt(
             detail=str(error),
         )
 
+@router.post(
+    "/attempts/{attempt_id}/submissions",
+    response_model=ProblemSubmissionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_problem_submission(
+    attempt_id: UUID,
+    payload: ProblemSubmissionCreate,
+    db: DbSession,
+    current_user: CurrentUser,
+):
+    try:
+        return record_submission(
+            db,
+            current_user,
+            attempt_id,
+            payload,
+        )
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        )
 
 @router.get(
     "/my-mastery",

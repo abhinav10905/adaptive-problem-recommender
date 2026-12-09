@@ -10,6 +10,7 @@ from recommender.database.models import (
     CodingProblem,
     PlatformAccount,
     ProblemAttempt,
+    ProblemSubmission,
     ProblemTopic,
     Topic,
     TopicMastery,
@@ -65,17 +66,15 @@ def _calculate_topic_metrics(
     """
     Calculate topic mastery using distinct problems.
 
-    Components:
-        40% difficulty-weighted performance
-        20% estimated first-attempt success
-        20% topic coverage
-        10% practice consistency
-        10% practice recency
+    First-submission success is calculated from actual
+    ProblemSubmission records.
 
-    First-attempt success is estimated using the earliest
-    recorded ProblemAttempt for each problem. Because the
-    database does not store individual submission outcomes,
-    attempts_count == 1 is used as a proxy.
+    For each problem, the earliest session containing
+    recorded submissions is used. Older sessions without
+    submission records are treated as unknown.
+
+    When no submission history exists, the first-submission
+    component is excluded and the other weights are normalized.
     """
 
     topic_problem_ids = set(
@@ -91,7 +90,6 @@ def _calculate_topic_metrics(
             ProblemAttempt.id,
             ProblemAttempt.problem_id,
             ProblemAttempt.is_solved,
-            ProblemAttempt.attempts_count,
             ProblemAttempt.attempted_at,
             CodingProblem.difficulty,
         )
@@ -128,7 +126,6 @@ def _calculate_topic_metrics(
             attempt_id,
             problem_id,
             is_solved,
-            attempts_count,
             attempted_at,
             difficulty,
         ) = row
@@ -144,7 +141,6 @@ def _calculate_topic_metrics(
         attempts_by_problem[problem_id]["attempts"].append({
             "id": attempt_id,
             "is_solved": is_solved,
-            "attempts_count": attempts_count,
             "attempted_at": attempted_at,
         })
 
@@ -157,15 +153,54 @@ def _calculate_topic_metrics(
         if attempted_at >= consistency_cutoff:
             practice_days.add(attempted_at.date())
 
+    # Retrieve actual submission history for this user and topic.
+    submission_rows = db.execute(
+        select(
+            ProblemAttempt.problem_id,
+            ProblemAttempt.attempted_at,
+            ProblemSubmission.submission_number,
+            ProblemSubmission.is_accepted,
+            ProblemSubmission.submitted_at,
+            ProblemSubmission.id,
+        )
+        .join(
+            ProblemAttempt,
+            ProblemAttempt.id == ProblemSubmission.problem_attempt_id,
+        )
+        .join(
+            ProblemTopic,
+            ProblemTopic.problem_id == ProblemAttempt.problem_id,
+        )
+        .where(
+            ProblemAttempt.user_id == user_id,
+            ProblemTopic.topic_id == topic_id,
+        )
+        .order_by(
+            ProblemAttempt.attempted_at.asc(),
+            ProblemSubmission.submission_number.asc(),
+            ProblemSubmission.submitted_at.asc(),
+            ProblemSubmission.id.asc(),
+        )
+    ).all()
+
+    # Keep the first recorded submission for each distinct problem.
+    first_submission_by_problem = {}
+
+    for row in submission_rows:
+        problem_id = row.problem_id
+
+        if problem_id not in first_submission_by_problem:
+            first_submission_by_problem[problem_id] = (
+                row.is_accepted
+            )
+
     total_attempted = len(attempts_by_problem)
     total_solved = 0
-    first_attempt_successes = 0
 
     total_difficulty_weight = 0
     solved_difficulty_weight = 0
 
-    for problem_data in attempts_by_problem.values():
-        problem_attempts = problem_data["attempts"]
+    for problem_id, problem_data in attempts_by_problem.items():
         difficulty = str(
             problem_data["difficulty"]
         ).strip().lower()
@@ -179,21 +214,12 @@ def _calculate_topic_metrics(
 
         was_solved = any(
             attempt["is_solved"]
-            for attempt in problem_attempts
+            for attempt in problem_data["attempts"]
         )
 
         if was_solved:
             total_solved += 1
             solved_difficulty_weight += difficulty_weight
-
-        # The earliest recorded attempt is used for this estimate.
-        first_recorded_attempt = problem_attempts[0]
-
-        if (
-            first_recorded_attempt["is_solved"]
-            and first_recorded_attempt["attempts_count"] == 1
-        ):
-            first_attempt_successes += 1
 
     total_problems = len(topic_problem_ids)
 
@@ -214,11 +240,24 @@ def _calculate_topic_metrics(
         else 0.0
     )
 
-    # Estimated first-attempt success percentage.
+    # Actual first recorded submission success.
+    submission_history_problems = len(
+        first_submission_by_problem
+    )
+
+    first_submission_successes = sum(
+        1
+        for accepted in first_submission_by_problem.values()
+        if accepted
+    )
+
     first_attempt_success_percentage = (
-        (first_attempt_successes / total_attempted) * 100
-        if total_attempted
-        else 0.0
+        (
+            first_submission_successes
+            / submission_history_problems
+        ) * 100
+        if submission_history_problems
+        else None
     )
 
     # Percentage of registered topic problems attempted.
@@ -259,15 +298,29 @@ def _calculate_topic_metrics(
             ),
         )
 
-    # Combine the five weighted components.
-    mastery_score = (
-        difficulty_score * MASTERY_WEIGHTS["difficulty"]
-        + first_attempt_success_percentage
-        * MASTERY_WEIGHTS["first_attempt"]
-        + coverage_percentage * MASTERY_WEIGHTS["coverage"]
-        + consistency_score * MASTERY_WEIGHTS["consistency"]
-        + recency_score * MASTERY_WEIGHTS["recency"]
-    )
+    # Calculate mastery score.
+    if submission_history_problems:
+        mastery_score = (
+            difficulty_score * MASTERY_WEIGHTS["difficulty"]
+            + first_attempt_success_percentage
+            * MASTERY_WEIGHTS["first_attempt"]
+            + coverage_percentage * MASTERY_WEIGHTS["coverage"]
+            + consistency_score * MASTERY_WEIGHTS["consistency"]
+            + recency_score * MASTERY_WEIGHTS["recency"]
+        )
+    else:
+        # No submission data: exclude the first-submission
+        # component and normalize the remaining weights.
+        available_weight = (
+            1.0 - MASTERY_WEIGHTS["first_attempt"]
+        )
+
+        mastery_score = (
+            difficulty_score * MASTERY_WEIGHTS["difficulty"]
+            + coverage_percentage * MASTERY_WEIGHTS["coverage"]
+            + consistency_score * MASTERY_WEIGHTS["consistency"]
+            + recency_score * MASTERY_WEIGHTS["recency"]
+        ) / available_weight
 
     # Prevent a small sample of problems from producing
     # an advanced mastery score.
@@ -290,10 +343,12 @@ def _calculate_topic_metrics(
         "problems_solved": total_solved,
         "accuracy_percentage": round(accuracy, 2),
         "difficulty_score": round(difficulty_score, 2),
-        "first_attempt_success_percentage": round(
-            first_attempt_success_percentage,
-            2,
+        "first_attempt_success_percentage": (
+            round(first_attempt_success_percentage, 2)
+            if first_attempt_success_percentage is not None
+            else None
         ),
+        "submission_history_problems": submission_history_problems,
         "coverage_percentage": round(
             coverage_percentage,
             2,
@@ -455,6 +510,87 @@ def record_attempt(db: Session, user: User, payload):
     return attempt
 
 
+def record_submission(
+    db: Session,
+    user: User,
+    attempt_id: UUID,
+    payload,
+):
+    """Record an individual submission for the user's own attempt."""
+
+    attempt = db.scalar(
+        select(ProblemAttempt).where(
+            ProblemAttempt.id == attempt_id,
+            ProblemAttempt.user_id == user.id,
+        )
+    )
+
+    if attempt is None:
+        raise ValueError(
+            "Problem attempt not found or does not belong to you."
+        )
+
+    latest_submission_number = db.scalar(
+        select(func.max(ProblemSubmission.submission_number)).where(
+            ProblemSubmission.problem_attempt_id == attempt.id
+        )
+    )
+
+    expected_number = (
+        (latest_submission_number or 0) + 1
+    )
+
+    if payload.submission_number != expected_number:
+        raise ValueError(
+            f"Next submission number must be {expected_number}."
+        )
+
+    submission_data = {
+        "user_id": user.id,
+        "problem_attempt_id": attempt.id,
+        "submission_number": payload.submission_number,
+        "is_accepted": payload.is_accepted,
+    }
+
+    if payload.submitted_at is not None:
+        submission_data["submitted_at"] = _as_utc(
+            payload.submitted_at
+        )
+
+    submission = ProblemSubmission(**submission_data)
+    db.add(submission)
+
+    try:
+        db.flush()
+
+        topic_ids = db.scalars(
+            select(ProblemTopic.topic_id).where(
+                ProblemTopic.problem_id == attempt.problem_id
+            )
+        ).all()
+
+        for topic_id in topic_ids:
+            update_topic_mastery(
+                db,
+                user.id,
+                topic_id,
+            )
+
+        db.commit()
+        db.refresh(submission)
+
+    except IntegrityError:
+        db.rollback()
+        raise ValueError(
+            "This submission number already exists for this attempt."
+        )
+    except Exception:
+        db.rollback()
+        raise
+
+    return submission
+
+
 def update_topic_mastery(
     db: Session,
     user_id: UUID,
@@ -523,6 +659,9 @@ def get_user_topic_mastery(db: Session, user: User):
             "difficulty_score": metrics["difficulty_score"],
             "first_attempt_success_percentage": (
                 metrics["first_attempt_success_percentage"]
+            ),
+            "submission_history_problems": (
+                metrics["submission_history_problems"]
             ),
             "coverage_percentage": metrics["coverage_percentage"],
             "consistency_score": metrics["consistency_score"],

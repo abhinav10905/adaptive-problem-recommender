@@ -85,6 +85,11 @@ class User(Base):
         cascade="all, delete-orphan",
     )
 
+    problem_submissions: Mapped[list["ProblemSubmission"]] = relationship(
+    back_populates="user",
+    cascade="all, delete-orphan",
+    )
+
     topic_masteries: Mapped[list["TopicMastery"]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",
@@ -467,6 +472,70 @@ class ProblemAttempt(Base):
     problem: Mapped["CodingProblem"] = relationship(
         back_populates="attempts",
     )
+
+    submissions: Mapped[list["ProblemSubmission"]] = relationship(
+    back_populates="problem_attempt",
+    cascade="all, delete-orphan",
+    order_by="ProblemSubmission.submission_number",
+    )
+
+
+class ProblemSubmission(Base):
+    __tablename__ = "problem_submissions"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "problem_attempt_id",
+            "submission_number",
+            name="uq_attempt_submission_number",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    problem_attempt_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("problem_attempts.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    submission_number: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+
+    is_accepted: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+    )
+
+    submitted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
+        index=True,
+    )
+
+    user: Mapped["User"] = relationship(
+        back_populates="problem_submissions",
+    )
+
+    problem_attempt: Mapped["ProblemAttempt"] = relationship(
+        back_populates="submissions",
+    )
+
 
 
 class TopicMastery(Base):
