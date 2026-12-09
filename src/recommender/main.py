@@ -1,0 +1,31 @@
+
+from fastapi import FastAPI
+
+from recommender.users.routes import router as auth_router
+from recommender.users.profile_routes import router as profile_router
+
+app = FastAPI(
+    title="Adaptive Problem Recommender",
+    description="An intelligent platform for personalized coding problem recommendations.",
+    version="1.0.0",
+)
+
+app.include_router(auth_router)
+app.include_router(profile_router)
+
+
+@app.get("/")
+def home():
+    return {
+        "message": "Adaptive Problem Recommender API is running!",
+        "status": "success",
+        "version": "1.0.0",
+    }
+
+
+@app.get("/health")
+def health_check():
+    return {
+        "status": "healthy",
+        "application": "Adaptive Problem Recommender",
+    }
