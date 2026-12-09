@@ -1,8 +1,8 @@
-
 fastapi
 uvicorn[standard]
 sqlalchemy
 psycopg[binary]
+psycopg2-binary
 alembic
 pydantic
 pydantic-settings
