@@ -1,5 +1,5 @@
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -15,6 +15,299 @@ from recommender.database.models import (
     TopicMastery,
     User,
 )
+
+
+DIFFICULTY_WEIGHTS = {
+    "easy": 1,
+    "medium": 2,
+    "hard": 3,
+}
+
+MASTERY_WEIGHTS = {
+    "difficulty": 0.40,
+    "first_attempt": 0.20,
+    "coverage": 0.20,
+    "consistency": 0.10,
+    "recency": 0.10,
+}
+
+RECENCY_WINDOW_DAYS = 30
+CONSISTENCY_TARGET_DAYS = 10
+
+
+def _as_utc(value: datetime) -> datetime:
+    """Normalize a datetime to timezone-aware UTC."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+
+    return value.astimezone(timezone.utc)
+
+
+def _get_mastery_level(score: float) -> str:
+    """Convert a mastery score into a descriptive level."""
+    if score < 25:
+        return "Beginner"
+
+    if score < 50:
+        return "Developing"
+
+    if score < 75:
+        return "Proficient"
+
+    return "Advanced"
+
+
+def _calculate_topic_metrics(
+    db: Session,
+    user_id: UUID,
+    topic_id: UUID,
+) -> dict:
+    """
+    Calculate topic mastery using distinct problems.
+
+    Components:
+        40% difficulty-weighted performance
+        20% estimated first-attempt success
+        20% topic coverage
+        10% practice consistency
+        10% practice recency
+
+    First-attempt success is estimated using the earliest
+    recorded ProblemAttempt for each problem. Because the
+    database does not store individual submission outcomes,
+    attempts_count == 1 is used as a proxy.
+    """
+
+    topic_problem_ids = set(
+        db.scalars(
+            select(ProblemTopic.problem_id).where(
+                ProblemTopic.topic_id == topic_id
+            )
+        ).all()
+    )
+
+    attempt_rows = db.execute(
+        select(
+            ProblemAttempt.id,
+            ProblemAttempt.problem_id,
+            ProblemAttempt.is_solved,
+            ProblemAttempt.attempts_count,
+            ProblemAttempt.attempted_at,
+            CodingProblem.difficulty,
+        )
+        .join(
+            CodingProblem,
+            CodingProblem.id == ProblemAttempt.problem_id,
+        )
+        .join(
+            ProblemTopic,
+            ProblemTopic.problem_id == ProblemAttempt.problem_id,
+        )
+        .where(
+            ProblemAttempt.user_id == user_id,
+            ProblemTopic.topic_id == topic_id,
+        )
+        .order_by(
+            ProblemAttempt.attempted_at.asc(),
+            ProblemAttempt.id.asc(),
+        )
+    ).all()
+
+    attempts_by_problem = {}
+
+    last_practiced_at = None
+    practice_days = set()
+
+    now = datetime.now(timezone.utc)
+    consistency_cutoff = now - timedelta(
+        days=RECENCY_WINDOW_DAYS
+    )
+
+    for row in attempt_rows:
+        (
+            attempt_id,
+            problem_id,
+            is_solved,
+            attempts_count,
+            attempted_at,
+            difficulty,
+        ) = row
+
+        attempted_at = _as_utc(attempted_at)
+
+        if problem_id not in attempts_by_problem:
+            attempts_by_problem[problem_id] = {
+                "difficulty": difficulty,
+                "attempts": [],
+            }
+
+        attempts_by_problem[problem_id]["attempts"].append({
+            "id": attempt_id,
+            "is_solved": is_solved,
+            "attempts_count": attempts_count,
+            "attempted_at": attempted_at,
+        })
+
+        if (
+            last_practiced_at is None
+            or attempted_at > last_practiced_at
+        ):
+            last_practiced_at = attempted_at
+
+        if attempted_at >= consistency_cutoff:
+            practice_days.add(attempted_at.date())
+
+    total_attempted = len(attempts_by_problem)
+    total_solved = 0
+    first_attempt_successes = 0
+
+    total_difficulty_weight = 0
+    solved_difficulty_weight = 0
+
+    for problem_data in attempts_by_problem.values():
+        problem_attempts = problem_data["attempts"]
+        difficulty = str(
+            problem_data["difficulty"]
+        ).strip().lower()
+
+        difficulty_weight = DIFFICULTY_WEIGHTS.get(
+            difficulty,
+            1,
+        )
+
+        total_difficulty_weight += difficulty_weight
+
+        was_solved = any(
+            attempt["is_solved"]
+            for attempt in problem_attempts
+        )
+
+        if was_solved:
+            total_solved += 1
+            solved_difficulty_weight += difficulty_weight
+
+        # The earliest recorded attempt is used for this estimate.
+        first_recorded_attempt = problem_attempts[0]
+
+        if (
+            first_recorded_attempt["is_solved"]
+            and first_recorded_attempt["attempts_count"] == 1
+        ):
+            first_attempt_successes += 1
+
+    total_problems = len(topic_problem_ids)
+
+    # Traditional accuracy: distinct solved / distinct attempted.
+    accuracy = (
+        (total_solved / total_attempted) * 100
+        if total_attempted
+        else 0.0
+    )
+
+    # Difficulty-weighted performance.
+    difficulty_score = (
+        (
+            solved_difficulty_weight
+            / total_difficulty_weight
+        ) * 100
+        if total_difficulty_weight
+        else 0.0
+    )
+
+    # Estimated first-attempt success percentage.
+    first_attempt_success_percentage = (
+        (first_attempt_successes / total_attempted) * 100
+        if total_attempted
+        else 0.0
+    )
+
+    # Percentage of registered topic problems attempted.
+    coverage_percentage = (
+        min(
+            (total_attempted / total_problems) * 100,
+            100.0,
+        )
+        if total_problems
+        else 0.0
+    )
+
+    # Ten or more distinct practice days in the last 30 days
+    # produces a consistency score of 100.
+    consistency_score = min(
+        (
+            len(practice_days)
+            / CONSISTENCY_TARGET_DAYS
+        ) * 100,
+        100.0,
+    )
+
+    # Recency gradually decreases to zero after 30 days.
+    recency_score = 0.0
+
+    if last_practiced_at is not None:
+        elapsed_seconds = max(
+            0.0,
+            (now - last_practiced_at).total_seconds(),
+        )
+
+        recency_score = max(
+            0.0,
+            100.0 * (
+                1.0
+                - elapsed_seconds
+                / (RECENCY_WINDOW_DAYS * 24 * 60 * 60)
+            ),
+        )
+
+    # Combine the five weighted components.
+    mastery_score = (
+        difficulty_score * MASTERY_WEIGHTS["difficulty"]
+        + first_attempt_success_percentage
+        * MASTERY_WEIGHTS["first_attempt"]
+        + coverage_percentage * MASTERY_WEIGHTS["coverage"]
+        + consistency_score * MASTERY_WEIGHTS["consistency"]
+        + recency_score * MASTERY_WEIGHTS["recency"]
+    )
+
+    # Prevent a small sample of problems from producing
+    # an advanced mastery score.
+    if total_attempted < 3:
+        mastery_score = min(mastery_score, 24.99)
+    elif total_attempted < 5:
+        mastery_score = min(mastery_score, 49.99)
+    elif total_attempted < 10:
+        mastery_score = min(mastery_score, 74.99)
+
+    mastery_score = round(
+        max(0.0, min(mastery_score, 100.0)),
+        2,
+    )
+
+    return {
+        "mastery_score": mastery_score,
+        "mastery_level": _get_mastery_level(mastery_score),
+        "problems_attempted": total_attempted,
+        "problems_solved": total_solved,
+        "accuracy_percentage": round(accuracy, 2),
+        "difficulty_score": round(difficulty_score, 2),
+        "first_attempt_success_percentage": round(
+            first_attempt_success_percentage,
+            2,
+        ),
+        "coverage_percentage": round(
+            coverage_percentage,
+            2,
+        ),
+        "consistency_score": round(
+            consistency_score,
+            2,
+        ),
+        "recency_score": round(
+            recency_score,
+            2,
+        ),
+        "last_practiced_at": last_practiced_at,
+    }
 
 
 def create_topic(db: Session, payload):
@@ -146,7 +439,11 @@ def record_attempt(db: Session, user: User, payload):
         ).all()
 
         for topic_id in topic_ids:
-            update_topic_mastery(db, user.id, topic_id)
+            update_topic_mastery(
+                db,
+                user.id,
+                topic_id,
+            )
 
         db.commit()
         db.refresh(attempt)
@@ -163,80 +460,13 @@ def update_topic_mastery(
     user_id: UUID,
     topic_id: UUID,
 ):
-    """
-    Recalculate mastery using distinct problems.
+    """Recalculate and save one user's mastery for a topic."""
 
-    Mastery formula:
-        70% accuracy + 30% problem coverage
-
-    Accuracy:
-        Distinct solved problems / distinct attempted problems
-
-    Coverage:
-        Distinct attempted problems / total registered
-        problems for that topic
-
-    Multiple attempts at the same problem do not inflate
-    attempted or solved problem counts.
-    """
-
-    topic_problem_ids = set(
-        db.scalars(
-            select(ProblemTopic.problem_id).where(
-                ProblemTopic.topic_id == topic_id
-            )
-        ).all()
+    metrics = _calculate_topic_metrics(
+        db,
+        user_id,
+        topic_id,
     )
-
-    attempt_rows = db.execute(
-        select(
-            ProblemAttempt.problem_id,
-            ProblemAttempt.is_solved,
-            ProblemAttempt.attempted_at,
-        )
-        .join(
-            ProblemTopic,
-            ProblemTopic.problem_id == ProblemAttempt.problem_id,
-        )
-        .where(
-            ProblemAttempt.user_id == user_id,
-            ProblemTopic.topic_id == topic_id,
-        )
-    ).all()
-
-    attempted_problem_ids = set()
-    solved_problem_ids = set()
-    last_practiced_at = None
-
-    for problem_id, is_solved, attempted_at in attempt_rows:
-        attempted_problem_ids.add(problem_id)
-
-        if is_solved:
-            solved_problem_ids.add(problem_id)
-
-        if (
-            last_practiced_at is None
-            or attempted_at > last_practiced_at
-        ):
-            last_practiced_at = attempted_at
-
-    total_attempted = len(attempted_problem_ids)
-    total_solved = len(solved_problem_ids)
-    total_problems = len(topic_problem_ids)
-
-    accuracy = (
-        (total_solved / total_attempted) * 100
-        if total_attempted
-        else 0.0
-    )
-
-    coverage = (
-        (total_attempted / total_problems) * 100
-        if total_problems
-        else 0.0
-    )
-
-    mastery_score = (accuracy * 0.70) + (coverage * 0.30)
 
     mastery = db.scalar(
         select(TopicMastery).where(
@@ -252,11 +482,11 @@ def update_topic_mastery(
         )
         db.add(mastery)
 
-    mastery.mastery_score = round(mastery_score, 2)
-    mastery.problems_attempted = total_attempted
-    mastery.problems_solved = total_solved
-    mastery.accuracy_percentage = round(accuracy, 2)
-    mastery.last_practiced_at = last_practiced_at
+    mastery.mastery_score = metrics["mastery_score"]
+    mastery.problems_attempted = metrics["problems_attempted"]
+    mastery.problems_solved = metrics["problems_solved"]
+    mastery.accuracy_percentage = metrics["accuracy_percentage"]
+    mastery.last_practiced_at = metrics["last_practiced_at"]
     mastery.updated_at = datetime.now(timezone.utc)
 
     db.flush()
@@ -265,9 +495,40 @@ def update_topic_mastery(
 
 
 def get_user_topic_mastery(db: Session, user: User):
-    """Return topic mastery records belonging to the user."""
-    return db.scalars(
+    """Return mastery records with dynamically calculated metrics."""
+
+    masteries = db.scalars(
         select(TopicMastery)
         .where(TopicMastery.user_id == user.id)
         .order_by(TopicMastery.mastery_score.asc())
     ).all()
+
+    results = []
+
+    for mastery in masteries:
+        metrics = _calculate_topic_metrics(
+            db,
+            user.id,
+            mastery.topic_id,
+        )
+
+        results.append({
+            "id": mastery.id,
+            "topic_id": mastery.topic_id,
+            "mastery_score": metrics["mastery_score"],
+            "mastery_level": metrics["mastery_level"],
+            "problems_attempted": metrics["problems_attempted"],
+            "problems_solved": metrics["problems_solved"],
+            "accuracy_percentage": metrics["accuracy_percentage"],
+            "difficulty_score": metrics["difficulty_score"],
+            "first_attempt_success_percentage": (
+                metrics["first_attempt_success_percentage"]
+            ),
+            "coverage_percentage": metrics["coverage_percentage"],
+            "consistency_score": metrics["consistency_score"],
+            "recency_score": metrics["recency_score"],
+            "last_practiced_at": metrics["last_practiced_at"],
+            "updated_at": mastery.updated_at,
+        })
+
+    return results

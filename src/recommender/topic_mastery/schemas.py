@@ -2,7 +2,13 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    field_validator,
+)
 
 
 class TopicCreate(BaseModel):
@@ -41,8 +47,12 @@ class CodingProblemCreate(BaseModel):
     @classmethod
     def validate_difficulty(cls, value: str) -> str:
         normalized = value.strip().capitalize()
+
         if normalized not in {"Easy", "Medium", "Hard"}:
-            raise ValueError("Difficulty must be Easy, Medium, or Hard.")
+            raise ValueError(
+                "Difficulty must be Easy, Medium, or Hard."
+            )
+
         return normalized
 
 
@@ -86,9 +96,19 @@ class TopicMasteryResponse(BaseModel):
 
     id: UUID
     topic_id: UUID
+
     mastery_score: float
+    mastery_level: str
+
     problems_attempted: int
     problems_solved: int
     accuracy_percentage: float
+
+    difficulty_score: float
+    first_attempt_success_percentage: float
+    coverage_percentage: float
+    consistency_score: float
+    recency_score: float
+
     last_practiced_at: datetime | None
     updated_at: datetime
