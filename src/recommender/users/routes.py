@@ -1,12 +1,13 @@
 
+import logging
 from typing import Annotated
 
+import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import (
     OAuth2PasswordBearer,
     OAuth2PasswordRequestForm,
 )
-import jwt
 from sqlalchemy.orm import Session
 
 from recommender.core.security import decode_access_token
@@ -23,6 +24,9 @@ from recommender.users.service import (
     authenticate_user,
     create_user_token,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(
@@ -49,12 +53,17 @@ def register(
 ):
     try:
         return register_user(db, user_data)
+
     except ValueError as error:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(error),
         )
+
     except Exception:
+        logger.exception(
+            "Unexpected error during user registration"
+        )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Unable to register user.",
@@ -88,6 +97,8 @@ def login(
         access_token=access_token,
         token_type="bearer",
     )
+
+
 def get_current_user(
     token: Annotated[str, Depends(oauth2_scheme)],
     db: DbSession,
