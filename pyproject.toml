@@ -1,2 +1,31 @@
+
+[project]
+name = "adaptive-problem-recommender"
+version = "1.0.0"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "sqlalchemy",
+    "psycopg[binary]",
+    "psycopg2-binary",
+    "alembic",
+    "pydantic",
+    "pydantic-settings",
+    "python-dotenv",
+    "pwdlib[argon2]",
+    "PyJWT",
+    "email-validator",
+    "pytest",
+    "httpx",
+    "pandas",
+    "numpy",
+    "scikit-learn",
+    "streamlit",
+    "matplotlib",
+    "requests",
+    "joblib",
+]
+
 [tool.vercel]
 entrypoint = "src.recommender.main:app"
