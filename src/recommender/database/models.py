@@ -56,6 +56,13 @@ class User(Base):
         nullable=False,
     )
 
+    # Administrator privileges are disabled by default.
+    is_admin: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utc_now,
@@ -86,8 +93,8 @@ class User(Base):
     )
 
     problem_submissions: Mapped[list["ProblemSubmission"]] = relationship(
-    back_populates="user",
-    cascade="all, delete-orphan",
+        back_populates="user",
+        cascade="all, delete-orphan",
     )
 
     topic_masteries: Mapped[list["TopicMastery"]] = relationship(
@@ -474,9 +481,9 @@ class ProblemAttempt(Base):
     )
 
     submissions: Mapped[list["ProblemSubmission"]] = relationship(
-    back_populates="problem_attempt",
-    cascade="all, delete-orphan",
-    order_by="ProblemSubmission.submission_number",
+        back_populates="problem_attempt",
+        cascade="all, delete-orphan",
+        order_by="ProblemSubmission.submission_number",
     )
 
 
@@ -535,7 +542,6 @@ class ProblemSubmission(Base):
     problem_attempt: Mapped["ProblemAttempt"] = relationship(
         back_populates="submissions",
     )
-
 
 
 class TopicMastery(Base):

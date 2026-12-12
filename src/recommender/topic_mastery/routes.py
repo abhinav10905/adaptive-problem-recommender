@@ -1,5 +1,6 @@
 
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -7,7 +8,7 @@ from sqlalchemy.orm import Session
 from recommender.database.connection import get_db
 from recommender.database.models import User
 from recommender.users.routes import get_current_user
-from uuid import UUID
+
 from recommender.topic_mastery.schemas import (
     TopicCreate,
     TopicResponse,
@@ -41,6 +42,20 @@ DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
+# Only administrators can create shared topics and problems.
+def require_admin(current_user: CurrentUser) -> User:
+    if not current_user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator access required.",
+        )
+
+    return current_user
+
+
+AdminUser = Annotated[User, Depends(require_admin)]
+
+
 @router.post(
     "/topics",
     response_model=TopicResponse,
@@ -49,7 +64,7 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 def create_new_topic(
     payload: TopicCreate,
     db: DbSession,
-    current_user: CurrentUser,
+    current_user: AdminUser,
 ):
     try:
         return create_topic(db, payload)
@@ -79,7 +94,7 @@ def list_topics(
 def create_new_problem(
     payload: CodingProblemCreate,
     db: DbSession,
-    current_user: CurrentUser,
+    current_user: AdminUser,
 ):
     try:
         return create_problem(db, payload)
@@ -119,6 +134,7 @@ def create_problem_attempt(
             detail=str(error),
         )
 
+
 @router.post(
     "/attempts/{attempt_id}/submissions",
     response_model=ProblemSubmissionResponse,
@@ -142,6 +158,7 @@ def create_problem_submission(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(error),
         )
+
 
 @router.get(
     "/my-mastery",

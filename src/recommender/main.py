@@ -4,11 +4,25 @@ from fastapi import FastAPI
 from recommender.users.routes import router as auth_router
 from recommender.users.profile_routes import router as profile_router
 from recommender.users.platform_routes import router as platform_router
+
 from recommender.integrations.leetcode.routes import (
     router as leetcode_router,
 )
+
 from recommender.topic_mastery.routes import (
     router as topic_mastery_router,
+)
+
+from recommender.recommendations.routes import (
+    router as recommendations_router,
+)
+
+from recommender.planner.routes import (
+    router as planner_router,
+)
+
+from recommender.prediction.routes import (
+    router as prediction_router,
 )
 
 
@@ -23,6 +37,9 @@ app.include_router(profile_router)
 app.include_router(platform_router)
 app.include_router(leetcode_router)
 app.include_router(topic_mastery_router)
+app.include_router(recommendations_router)
+app.include_router(planner_router)
+app.include_router(prediction_router)
 
 
 @app.get("/")

@@ -3,7 +3,13 @@ from typing import Literal
 from uuid import UUID
 from urllib.parse import urlsplit
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+)
 
 
 SupportedPlatform = Literal[
@@ -80,16 +86,20 @@ class PlatformAccountUpdate(BaseModel):
         max_length=500,
     )
 
-    @field_validator("platform_username")
+    @field_validator("platform_username", mode="before")
     @classmethod
     def normalize_username(cls, value):
         if value is None:
-            return value
+            raise ValueError(
+                "Platform username cannot be null."
+            )
 
         value = value.strip()
 
         if not value:
-            raise ValueError("Platform username cannot be empty.")
+            raise ValueError(
+                "Platform username cannot be empty."
+            )
 
         return value
 
