@@ -1,7 +1,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from recommender.database.connection import get_db
@@ -32,11 +32,15 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 def get_progress_prediction(
     db: DbSession,
     current_user: CurrentUser,
+    forecast_days: Annotated[int, Query(ge=1, le=365)] = 30,
+    history_days: Annotated[int, Query(ge=1, le=365)] = 30,
 ):
     try:
         return predict_user_progress(
             db=db,
             user_id=current_user.id,
+            forecast_days=forecast_days,
+            history_days=history_days,
         )
     except Exception:
         raise HTTPException(

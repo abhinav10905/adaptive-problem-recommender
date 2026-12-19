@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class TopicProgressSnapshot(BaseModel):
@@ -20,25 +20,25 @@ class TopicProgressSnapshot(BaseModel):
 class ProgressPredictionResponse(BaseModel):
     generated_at: datetime
 
-    forecast_days: int
-    history_days: int
+    forecast_days: int = Field(ge=1, le=365)
+    history_days: int = Field(ge=1, le=365)
 
-    total_problems_attempted: int
-    total_problems_solved: int
+    total_problems_attempted: int = Field(ge=0)
+    total_problems_solved: int = Field(ge=0)
 
-    recent_problems_attempted: int
-    recent_problems_solved: int
-    previous_period_solved: int
+    recent_problems_attempted: int = Field(ge=0)
+    recent_problems_solved: int = Field(ge=0)
+    previous_period_solved: int = Field(ge=0)
 
-    recent_daily_solve_rate: float
-    projected_additional_solved: int
-    projected_total_solved: int
+    recent_daily_solve_rate: float = Field(ge=0)
+    projected_additional_solved: int = Field(ge=0)
+    projected_total_solved: int = Field(ge=0)
 
-    recent_practice_minutes: int
-    average_daily_practice_minutes: float
+    recent_practice_minutes: int = Field(ge=0)
+    average_daily_practice_minutes: float = Field(ge=0)
 
-    daily_goal_minutes: int
-    daily_goal_completion_percentage: float
+    daily_goal_minutes: int = Field(ge=0)
+    daily_goal_completion_percentage: float = Field(ge=0)
 
     progress_trend: Literal[
         "improving",

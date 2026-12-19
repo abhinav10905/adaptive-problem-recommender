@@ -1,6 +1,5 @@
 
 from datetime import datetime, timedelta, timezone
-from collections import defaultdict
 from uuid import UUID
 
 from sqlalchemy import select
@@ -19,33 +18,59 @@ from recommender.prediction.schemas import (
 )
 
 
-FORECAST_DAYS = 30
-HISTORY_DAYS = 30
+def _get_latest_attempts_by_problem(attempts):
+    """Return the latest attempt record for each problem."""
+    latest_attempts = {}
+
+    for attempt in attempts:
+        existing = latest_attempts.get(attempt.problem_id)
+
+        if (
+            existing is None
+            or attempt.attempted_at > existing.attempted_at
+            or (
+                attempt.attempted_at == existing.attempted_at
+                and str(attempt.id) > str(existing.id)
+            )
+        ):
+            latest_attempts[attempt.problem_id] = attempt
+
+    return latest_attempts
 
 
 def predict_user_progress(
     db: Session,
     user_id: UUID,
+    forecast_days: int = 30,
+    history_days: int = 30,
 ) -> ProgressPredictionResponse:
 
     now = datetime.now(timezone.utc)
-    recent_start = now - timedelta(days=HISTORY_DAYS)
-    previous_start = recent_start - timedelta(days=HISTORY_DAYS)
+
+    recent_start = now - timedelta(days=history_days)
+    previous_start = recent_start - timedelta(days=history_days)
 
     attempts = db.scalars(
         select(ProblemAttempt)
         .where(ProblemAttempt.user_id == user_id)
-        .order_by(ProblemAttempt.attempted_at.asc())
+        .order_by(
+            ProblemAttempt.attempted_at.asc(),
+            ProblemAttempt.id.asc(),
+        )
     ).all()
 
-    total_attempted = len(attempts)
+    # Overall problem statistics use the latest attempt per problem.
+    latest_attempts = _get_latest_attempts_by_problem(attempts)
 
-    all_solved_ids = {
-        attempt.problem_id
-        for attempt in attempts
+    total_attempted = len(latest_attempts)
+
+    total_solved = sum(
+        1
+        for attempt in latest_attempts.values()
         if attempt.is_solved
-    }
+    )
 
+    # Separate recent and previous periods using history_days.
     recent_attempts = [
         attempt
         for attempt in attempts
@@ -58,37 +83,46 @@ def predict_user_progress(
         if previous_start <= attempt.attempted_at < recent_start
     ]
 
-    recent_solved_ids = {
-        attempt.problem_id
-        for attempt in recent_attempts
+    recent_latest = _get_latest_attempts_by_problem(
+        recent_attempts
+    )
+
+    previous_latest = _get_latest_attempts_by_problem(
+        previous_attempts
+    )
+
+    recent_attempted = len(recent_latest)
+
+    recent_solved = sum(
+        1
+        for attempt in recent_latest.values()
         if attempt.is_solved
-    }
+    )
 
-    previous_solved_ids = {
-        attempt.problem_id
-        for attempt in previous_attempts
+    previous_solved = sum(
+        1
+        for attempt in previous_latest.values()
         if attempt.is_solved
-    }
+    )
 
-    total_solved = len(all_solved_ids)
-    recent_solved = len(recent_solved_ids)
-    previous_solved = len(previous_solved_ids)
+    # Average daily solving rate over the selected history period.
+    recent_daily_rate = recent_solved / history_days
 
-    recent_daily_rate = recent_solved / HISTORY_DAYS
-
+    # Project additional solved problems over the selected forecast period.
     projected_additional = round(
-        recent_daily_rate * FORECAST_DAYS
+        recent_daily_rate * forecast_days
     )
 
     projected_total = total_solved + projected_additional
 
+    # Practice-time statistics.
     recent_practice_minutes = sum(
         attempt.time_taken_minutes or 0
         for attempt in recent_attempts
     )
 
     average_daily_minutes = (
-        recent_practice_minutes / HISTORY_DAYS
+        recent_practice_minutes / history_days
     )
 
     preference = db.scalar(
@@ -109,7 +143,8 @@ def predict_user_progress(
         else 0.0
     )
 
-    if len(attempts) < 3:
+    # Compare solved problems in two equal-length periods.
+    if total_attempted < 3:
         trend = "insufficient_data"
     elif recent_solved > previous_solved:
         trend = "improving"
@@ -118,17 +153,24 @@ def predict_user_progress(
     else:
         trend = "stable"
 
-    if len(attempts) < 5:
+    # Confidence uses recent distinct problem activity.
+    if recent_attempted < 5:
         confidence = "low"
-    elif len(attempts) < 20:
+    elif recent_attempted < 20:
         confidence = "moderate"
     else:
         confidence = "high"
 
+    # Retrieve the user's current topic mastery.
     mastery_records = db.execute(
         select(TopicMastery, Topic.name)
-        .join(Topic, Topic.id == TopicMastery.topic_id)
-        .where(TopicMastery.user_id == user_id)
+        .join(
+            Topic,
+            Topic.id == TopicMastery.topic_id,
+        )
+        .where(
+            TopicMastery.user_id == user_id
+        )
         .order_by(Topic.name)
     ).all()
 
@@ -146,23 +188,28 @@ def predict_user_progress(
 
     return ProgressPredictionResponse(
         generated_at=now,
-        forecast_days=FORECAST_DAYS,
-        history_days=HISTORY_DAYS,
+        forecast_days=forecast_days,
+        history_days=history_days,
         total_problems_attempted=total_attempted,
         total_problems_solved=total_solved,
-        recent_problems_attempted=len(recent_attempts),
+        recent_problems_attempted=recent_attempted,
         recent_problems_solved=recent_solved,
         previous_period_solved=previous_solved,
-        recent_daily_solve_rate=round(recent_daily_rate, 2),
+        recent_daily_solve_rate=round(
+            recent_daily_rate,
+            2,
+        ),
         projected_additional_solved=projected_additional,
         projected_total_solved=projected_total,
         recent_practice_minutes=recent_practice_minutes,
         average_daily_practice_minutes=round(
-            average_daily_minutes, 2
+            average_daily_minutes,
+            2,
         ),
         daily_goal_minutes=daily_goal,
         daily_goal_completion_percentage=round(
-            goal_completion, 2
+            goal_completion,
+            2,
         ),
         progress_trend=trend,
         data_confidence=confidence,
