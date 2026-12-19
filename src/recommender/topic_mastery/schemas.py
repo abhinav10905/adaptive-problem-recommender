@@ -77,6 +77,13 @@ class ProblemAttemptCreate(BaseModel):
     notes: str | None = None
 
 
+class ProblemAttemptUpdate(BaseModel):
+    is_solved: bool | None = None
+    attempts_count: int | None = Field(default=None, ge=1)
+    time_taken_minutes: int | None = Field(default=None, ge=1)
+    notes: str | None = None
+
+
 class ProblemAttemptResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

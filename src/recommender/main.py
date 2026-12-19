@@ -25,6 +25,10 @@ from recommender.prediction.routes import (
     router as prediction_router,
 )
 
+from recommender.learning_paths.routes import (
+    router as learning_paths_router,
+)
+
 
 app = FastAPI(
     title="Adaptive Problem Recommender",
@@ -40,6 +44,7 @@ app.include_router(topic_mastery_router)
 app.include_router(recommendations_router)
 app.include_router(planner_router)
 app.include_router(prediction_router)
+app.include_router(learning_paths_router)
 
 
 @app.get("/")

@@ -48,13 +48,10 @@ def _get_mastery_level(score: float) -> str:
     """Convert a mastery score into a descriptive level."""
     if score < 25:
         return "Beginner"
-
     if score < 50:
         return "Developing"
-
     if score < 75:
         return "Proficient"
-
     return "Advanced"
 
 
@@ -66,15 +63,9 @@ def _calculate_topic_metrics(
     """
     Calculate topic mastery using distinct problems.
 
+    The latest attempt determines whether a problem is solved.
     First-submission success is calculated from actual
     ProblemSubmission records.
-
-    For each problem, the earliest session containing
-    recorded submissions is used. Older sessions without
-    submission records are treated as unknown.
-
-    When no submission history exists, the first-submission
-    component is excluded and the other weights are normalized.
     """
 
     topic_problem_ids = set(
@@ -153,7 +144,7 @@ def _calculate_topic_metrics(
         if attempted_at >= consistency_cutoff:
             practice_days.add(attempted_at.date())
 
-    # Retrieve actual submission history for this user and topic.
+    # Retrieve actual submission history.
     submission_rows = db.execute(
         select(
             ProblemAttempt.problem_id,
@@ -183,7 +174,6 @@ def _calculate_topic_metrics(
         )
     ).all()
 
-    # Keep the first recorded submission for each distinct problem.
     first_submission_by_problem = {}
 
     for row in submission_rows:
@@ -212,10 +202,10 @@ def _calculate_topic_metrics(
 
         total_difficulty_weight += difficulty_weight
 
-        was_solved = any(
-            attempt["is_solved"]
-            for attempt in problem_data["attempts"]
-        )
+        # Attempts are ordered oldest first.
+        # The final entry is the latest recorded attempt.
+        latest_attempt = problem_data["attempts"][-1]
+        was_solved = bool(latest_attempt["is_solved"])
 
         if was_solved:
             total_solved += 1
@@ -223,14 +213,12 @@ def _calculate_topic_metrics(
 
     total_problems = len(topic_problem_ids)
 
-    # Traditional accuracy: distinct solved / distinct attempted.
     accuracy = (
         (total_solved / total_attempted) * 100
         if total_attempted
         else 0.0
     )
 
-    # Difficulty-weighted performance.
     difficulty_score = (
         (
             solved_difficulty_weight
@@ -240,7 +228,6 @@ def _calculate_topic_metrics(
         else 0.0
     )
 
-    # Actual first recorded submission success.
     submission_history_problems = len(
         first_submission_by_problem
     )
@@ -260,7 +247,6 @@ def _calculate_topic_metrics(
         else None
     )
 
-    # Percentage of registered topic problems attempted.
     coverage_percentage = (
         min(
             (total_attempted / total_problems) * 100,
@@ -270,8 +256,6 @@ def _calculate_topic_metrics(
         else 0.0
     )
 
-    # Ten or more distinct practice days in the last 30 days
-    # produces a consistency score of 100.
     consistency_score = min(
         (
             len(practice_days)
@@ -280,7 +264,6 @@ def _calculate_topic_metrics(
         100.0,
     )
 
-    # Recency gradually decreases to zero after 30 days.
     recency_score = 0.0
 
     if last_practiced_at is not None:
@@ -298,7 +281,6 @@ def _calculate_topic_metrics(
             ),
         )
 
-    # Calculate mastery score.
     if submission_history_problems:
         mastery_score = (
             difficulty_score * MASTERY_WEIGHTS["difficulty"]
@@ -309,8 +291,6 @@ def _calculate_topic_metrics(
             + recency_score * MASTERY_WEIGHTS["recency"]
         )
     else:
-        # No submission data: exclude the first-submission
-        # component and normalize the remaining weights.
         available_weight = (
             1.0 - MASTERY_WEIGHTS["first_attempt"]
         )
@@ -322,8 +302,6 @@ def _calculate_topic_metrics(
             + recency_score * MASTERY_WEIGHTS["recency"]
         ) / available_weight
 
-    # Prevent a small sample of problems from producing
-    # an advanced mastery score.
     if total_attempted < 3:
         mastery_score = min(mastery_score, 24.99)
     elif total_attempted < 5:
@@ -490,6 +468,72 @@ def record_attempt(db: Session, user: User, payload):
         topic_ids = db.scalars(
             select(ProblemTopic.topic_id).where(
                 ProblemTopic.problem_id == problem.id
+            )
+        ).all()
+
+        for topic_id in topic_ids:
+            update_topic_mastery(
+                db,
+                user.id,
+                topic_id,
+            )
+
+        db.commit()
+        db.refresh(attempt)
+
+    except Exception:
+        db.rollback()
+        raise
+
+    return attempt
+
+
+def update_attempt(
+    db: Session,
+    user: User,
+    attempt_id: UUID,
+    payload,
+):
+    """Update an existing attempt and recalculate topic mastery."""
+
+    attempt = db.scalar(
+        select(ProblemAttempt).where(
+            ProblemAttempt.id == attempt_id,
+            ProblemAttempt.user_id == user.id,
+        )
+    )
+
+    if attempt is None:
+        raise ValueError(
+            "Problem attempt not found or does not belong to you."
+        )
+
+    update_data = payload.model_dump(exclude_unset=True)
+
+    if not update_data:
+        raise ValueError("At least one field must be provided.")
+
+    if (
+        "is_solved" in update_data
+        and update_data["is_solved"] is None
+    ):
+        raise ValueError("is_solved cannot be null.")
+
+    if (
+        "attempts_count" in update_data
+        and update_data["attempts_count"] is None
+    ):
+        raise ValueError("attempts_count cannot be null.")
+
+    try:
+        for field, value in update_data.items():
+            setattr(attempt, field, value)
+
+        db.flush()
+
+        topic_ids = db.scalars(
+            select(ProblemTopic.topic_id).where(
+                ProblemTopic.problem_id == attempt.problem_id
             )
         ).all()
 

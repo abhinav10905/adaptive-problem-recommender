@@ -2,11 +2,16 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from recommender.database.connection import get_db
-from recommender.database.models import User
+from recommender.database.models import (
+    User,
+    CodingProblem,
+    ProblemTopic,
+)
 from recommender.users.routes import get_current_user
 
 from recommender.topic_mastery.schemas import (
@@ -15,6 +20,7 @@ from recommender.topic_mastery.schemas import (
     CodingProblemCreate,
     CodingProblemResponse,
     ProblemAttemptCreate,
+    ProblemAttemptUpdate,
     ProblemAttemptResponse,
     TopicMasteryResponse,
     ProblemSubmissionCreate,
@@ -25,8 +31,8 @@ from recommender.topic_mastery.service import (
     create_topic,
     get_topics,
     create_problem,
-    get_problems,
     record_attempt,
+    update_attempt,
     get_user_topic_mastery,
     record_submission,
 )
@@ -112,8 +118,30 @@ def create_new_problem(
 def list_problems(
     db: DbSession,
     current_user: CurrentUser,
+    topic_id: UUID | None = None,
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
 ):
-    return get_problems(db)
+    query = select(CodingProblem)
+
+    if topic_id is not None:
+        query = (
+            query
+            .join(
+                ProblemTopic,
+                ProblemTopic.problem_id == CodingProblem.id,
+            )
+            .where(ProblemTopic.topic_id == topic_id)
+        )
+
+    query = (
+        query
+        .order_by(CodingProblem.created_at.desc())
+        .offset(skip)
+        .limit(limit)
+    )
+
+    return db.scalars(query).all()
 
 
 @router.post(
@@ -128,6 +156,30 @@ def create_problem_attempt(
 ):
     try:
         return record_attempt(db, current_user, payload)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        )
+
+
+@router.patch(
+    "/attempts/{attempt_id}",
+    response_model=ProblemAttemptResponse,
+)
+def update_problem_attempt(
+    attempt_id: UUID,
+    payload: ProblemAttemptUpdate,
+    db: DbSession,
+    current_user: CurrentUser,
+):
+    try:
+        return update_attempt(
+            db,
+            current_user,
+            attempt_id,
+            payload,
+        )
     except ValueError as error:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
