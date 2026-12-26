@@ -101,7 +101,7 @@ interface DashboardTopic {
 interface PlatformAccount {
   id: string
   platform: string
-  is_active: boolean
+  is_active: boolean | string | number
 }
 
 interface LeetCodeSnapshot {
@@ -220,6 +220,39 @@ const topicColors: Record<string, string> = {
   'Linked Lists': 'bg-emerald-500',
   Trees: 'bg-amber-500',
   'Dynamic Programming': 'bg-pink-500',
+}
+
+function normalizePlatformAccounts(data: unknown): PlatformAccount[] {
+  if (Array.isArray(data)) {
+    return data as PlatformAccount[]
+  }
+
+  if (data && typeof data === 'object') {
+    const response = data as Record<string, unknown>
+
+    const possibleArrays = [
+      response.accounts,
+      response.platform_accounts,
+      response.items,
+      response.data,
+    ]
+
+    for (const value of possibleArrays) {
+      if (Array.isArray(value)) {
+        return value as PlatformAccount[]
+      }
+    }
+  }
+
+  return []
+}
+
+function isAccountActive(value: PlatformAccount['is_active']): boolean {
+  return (
+    value === true ||
+    value === 1 ||
+    String(value).trim().toLowerCase() === 'true'
+  )
 }
 
 function formatDate(dateString: string) {
@@ -1050,6 +1083,117 @@ function Dashboard() {
     }
   }
 
+  async function loadLeetCodeStats() {
+    try {
+      setLeetcodeLoading(true)
+      setLeetcodeError('')
+
+      console.log('[LeetCode] Loading platform accounts...')
+
+      const accountsResponse = await api.get<unknown>(
+        '/users/me/platform-accounts',
+      )
+
+      console.log(
+        '[LeetCode] Raw platform accounts response:',
+        accountsResponse.data,
+      )
+
+      const accounts = normalizePlatformAccounts(accountsResponse.data)
+
+      console.log('[LeetCode] Normalized accounts:', accounts)
+
+      const leetcodeAccount = accounts.find(
+        (account) =>
+          typeof account.platform === 'string' &&
+          account.platform.trim().toLowerCase() === 'leetcode' &&
+          isAccountActive(account.is_active),
+      )
+
+      console.log('[LeetCode] Selected account:', leetcodeAccount)
+
+      if (!leetcodeAccount) {
+        setLeetcodeStats(null)
+
+        if (accounts.length === 0) {
+          setLeetcodeError(
+            'No platform accounts were found. Please connect your LeetCode account in your profile settings.',
+          )
+        } else {
+          setLeetcodeError(
+            'No active LeetCode account was found. Please check your connected platform accounts.',
+          )
+        }
+
+        return
+      }
+
+      const progressUrl =
+        `/integrations/leetcode/${leetcodeAccount.id}/progress`
+
+      console.log('[LeetCode] Requesting progress:', progressUrl)
+
+      const progressResponse = await api.get<LeetCodeProgress>(
+        progressUrl,
+      )
+
+      console.log(
+        '[LeetCode] Progress response:',
+        progressResponse.data,
+      )
+
+      const snapshot = progressResponse.data?.latest_snapshot ?? null
+
+      setLeetcodeStats(snapshot)
+
+      if (!snapshot) {
+        setLeetcodeError(
+          'No LeetCode statistics found yet. Sync your account to get started.',
+        )
+      }
+    } catch (error: unknown) {
+      console.error('[LeetCode] Failed to load statistics:', error)
+
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'response' in error
+      ) {
+        const apiError = error as {
+          response?: {
+            status?: number
+            data?: unknown
+          }
+        }
+
+        console.error('[LeetCode] HTTP status:', apiError.response?.status)
+        console.error('[LeetCode] API error response:', apiError.response?.data)
+
+        if (apiError.response?.status === 401) {
+          setLeetcodeError(
+            'Your session may have expired. Please log in again.',
+          )
+        } else if (apiError.response?.status === 404) {
+          setLeetcodeError(
+            'LeetCode progress was not found. Please sync your account and try again.',
+          )
+        } else {
+          setLeetcodeError(
+            'Unable to load LeetCode statistics. Please refresh and try again.',
+          )
+        }
+      } else {
+        setLeetcodeError(
+          'Unable to load LeetCode statistics. Please check your connection and try again.',
+        )
+      }
+
+      setLeetcodeStats(null)
+    } finally {
+      setLeetcodeLoading(false)
+    }
+  }
+
   useEffect(() => {
     async function loadMasteryData() {
       try {
@@ -1101,51 +1245,7 @@ function Dashboard() {
   }, [])
 
   useEffect(() => {
-    async function loadLeetCodeStats() {
-      try {
-        setLeetcodeLoading(true)
-        setLeetcodeError('')
-
-        const accountsResponse = await api.get<PlatformAccount[]>(
-          '/users/me/platform-accounts',
-        )
-
-        const leetcodeAccount = accountsResponse.data.find(
-          (account) =>
-            account.platform.toLowerCase() === 'leetcode' &&
-            account.is_active,
-        )
-
-        if (!leetcodeAccount) {
-          setLeetcodeStats(null)
-          setLeetcodeError(
-            'Connect an active LeetCode account to display your platform statistics.',
-          )
-          return
-        }
-
-        const progressResponse = await api.get<LeetCodeProgress>(
-          `/integrations/leetcode/${leetcodeAccount.id}/progress`,
-        )
-
-        setLeetcodeStats(progressResponse.data.latest_snapshot)
-
-        if (!progressResponse.data.latest_snapshot) {
-          setLeetcodeError(
-            'No LeetCode statistics found yet. Sync your account to get started.',
-          )
-        }
-      } catch (error) {
-        console.error('Failed to load LeetCode statistics:', error)
-        setLeetcodeError(
-          'Unable to load LeetCode statistics. Please refresh the page.',
-        )
-      } finally {
-        setLeetcodeLoading(false)
-      }
-    }
-
-    loadLeetCodeStats()
+    void loadLeetCodeStats()
   }, [])
 
   useEffect(() => {
@@ -1392,18 +1492,31 @@ function Dashboard() {
               )}
 
               <section className="space-y-4">
-                <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
                   <div>
                     <h3 className="text-lg font-semibold">LeetCode Statistics</h3>
                     <p className="mt-1 text-xs text-slate-400">
                       Latest synchronized statistics from your connected account.
                     </p>
+
+                    {leetcodeStats && (
+                      <p className="mt-1 text-xs text-slate-500">
+                        Last synced {new Date(leetcodeStats.fetched_at).toLocaleString()}
+                      </p>
+                    )}
                   </div>
-                  {leetcodeStats && (
-                    <p className="text-xs text-slate-500">
-                      Last synced {new Date(leetcodeStats.fetched_at).toLocaleString()}
-                    </p>
-                  )}
+
+                  <button
+                    onClick={() => void loadLeetCodeStats()}
+                    disabled={leetcodeLoading}
+                    className="flex items-center justify-center gap-2 rounded-xl border border-slate-700 px-4 py-2.5 text-sm text-slate-300 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      size={16}
+                      className={leetcodeLoading ? 'animate-spin' : ''}
+                    />
+                    {leetcodeLoading ? 'Refreshing...' : 'Refresh'}
+                  </button>
                 </div>
 
                 {leetcodeLoading ? (
