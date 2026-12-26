@@ -1,5 +1,5 @@
-
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from recommender.users.routes import router as auth_router
 from recommender.users.profile_routes import router as profile_router
@@ -29,11 +29,29 @@ from recommender.learning_paths.routes import (
     router as learning_paths_router,
 )
 
+from recommender.analytics.routes import (
+    router as analytics_router,
+)
+
 
 app = FastAPI(
     title="Adaptive Problem Recommender",
     description="An intelligent platform for personalized coding problem recommendations.",
     version="1.0.0",
+)
+
+# Frontend development origins
+origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 app.include_router(auth_router)
@@ -45,6 +63,7 @@ app.include_router(recommendations_router)
 app.include_router(planner_router)
 app.include_router(prediction_router)
 app.include_router(learning_paths_router)
+app.include_router(analytics_router)
 
 
 @app.get("/")

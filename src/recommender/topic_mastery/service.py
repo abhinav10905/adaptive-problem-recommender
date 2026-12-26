@@ -38,6 +38,10 @@ CONSISTENCY_TARGET_DAYS = 10
 
 def _as_utc(value: datetime) -> datetime:
     """Normalize a datetime to timezone-aware UTC."""
+
+    if value is None:
+        return None
+
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc)
 
@@ -46,13 +50,59 @@ def _as_utc(value: datetime) -> datetime:
 
 def _get_mastery_level(score: float) -> str:
     """Convert a mastery score into a descriptive level."""
+
     if score < 25:
         return "Beginner"
+
     if score < 50:
         return "Developing"
+
     if score < 75:
         return "Proficient"
+
     return "Advanced"
+
+
+def _get_problem_topic_ids(
+    db: Session,
+    problem_id: UUID,
+) -> list:
+    """Return all distinct topics associated with a problem."""
+
+    return list(
+        db.scalars(
+            select(ProblemTopic.topic_id)
+            .where(
+                ProblemTopic.problem_id == problem_id
+            )
+            .distinct()
+        ).all()
+    )
+
+
+def _recalculate_problem_topic_masteries(
+    db: Session,
+    user_id: UUID,
+    problem_id: UUID,
+) -> None:
+    """
+    Recalculate mastery for every topic associated with a problem.
+
+    This is essential for multi-topic problems. One attempt can
+    contribute to Arrays, Recursion, Trees, or other linked topics.
+    """
+
+    topic_ids = _get_problem_topic_ids(
+        db,
+        problem_id,
+    )
+
+    for topic_id in topic_ids:
+        update_topic_mastery(
+            db,
+            user_id,
+            topic_id,
+        )
 
 
 def _calculate_topic_metrics(
@@ -63,16 +113,19 @@ def _calculate_topic_metrics(
     """
     Calculate topic mastery using distinct problems.
 
-    The latest attempt determines whether a problem is solved.
+    The latest attempt determines solved status.
+
     First-submission success is calculated from actual
     ProblemSubmission records.
     """
 
     topic_problem_ids = set(
         db.scalars(
-            select(ProblemTopic.problem_id).where(
+            select(ProblemTopic.problem_id)
+            .where(
                 ProblemTopic.topic_id == topic_id
             )
+            .distinct()
         ).all()
     )
 
@@ -108,6 +161,7 @@ def _calculate_topic_metrics(
     practice_days = set()
 
     now = datetime.now(timezone.utc)
+
     consistency_cutoff = now - timedelta(
         days=RECENCY_WINDOW_DAYS
     )
@@ -148,7 +202,6 @@ def _calculate_topic_metrics(
     submission_rows = db.execute(
         select(
             ProblemAttempt.problem_id,
-            ProblemAttempt.attempted_at,
             ProblemSubmission.submission_number,
             ProblemSubmission.is_accepted,
             ProblemSubmission.submitted_at,
@@ -192,7 +245,7 @@ def _calculate_topic_metrics(
 
     for problem_id, problem_data in attempts_by_problem.items():
         difficulty = str(
-            problem_data["difficulty"]
+            problem_data["difficulty"] or "easy"
         ).strip().lower()
 
         difficulty_weight = DIFFICULTY_WEIGHTS.get(
@@ -203,9 +256,11 @@ def _calculate_topic_metrics(
         total_difficulty_weight += difficulty_weight
 
         # Attempts are ordered oldest first.
-        # The final entry is the latest recorded attempt.
         latest_attempt = problem_data["attempts"][-1]
-        was_solved = bool(latest_attempt["is_solved"])
+
+        was_solved = bool(
+            latest_attempt["is_solved"]
+        )
 
         if was_solved:
             total_solved += 1
@@ -277,7 +332,12 @@ def _calculate_topic_metrics(
             100.0 * (
                 1.0
                 - elapsed_seconds
-                / (RECENCY_WINDOW_DAYS * 24 * 60 * 60)
+                / (
+                    RECENCY_WINDOW_DAYS
+                    * 24
+                    * 60
+                    * 60
+                )
             ),
         )
 
@@ -290,6 +350,7 @@ def _calculate_topic_metrics(
             + consistency_score * MASTERY_WEIGHTS["consistency"]
             + recency_score * MASTERY_WEIGHTS["recency"]
         )
+
     else:
         available_weight = (
             1.0 - MASTERY_WEIGHTS["first_attempt"]
@@ -302,31 +363,60 @@ def _calculate_topic_metrics(
             + recency_score * MASTERY_WEIGHTS["recency"]
         ) / available_weight
 
+    # Require a minimum number of distinct attempted problems
+    # before mastery can enter a higher level.
     if total_attempted < 3:
-        mastery_score = min(mastery_score, 24.99)
+        mastery_score = min(
+            mastery_score,
+            24.99,
+        )
+
     elif total_attempted < 5:
-        mastery_score = min(mastery_score, 49.99)
+        mastery_score = min(
+            mastery_score,
+            49.99,
+        )
+
     elif total_attempted < 10:
-        mastery_score = min(mastery_score, 74.99)
+        mastery_score = min(
+            mastery_score,
+            74.99,
+        )
 
     mastery_score = round(
-        max(0.0, min(mastery_score, 100.0)),
+        max(
+            0.0,
+            min(mastery_score, 100.0),
+        ),
         2,
     )
 
     return {
         "mastery_score": mastery_score,
-        "mastery_level": _get_mastery_level(mastery_score),
+        "mastery_level": _get_mastery_level(
+            mastery_score
+        ),
         "problems_attempted": total_attempted,
         "problems_solved": total_solved,
-        "accuracy_percentage": round(accuracy, 2),
-        "difficulty_score": round(difficulty_score, 2),
+        "accuracy_percentage": round(
+            accuracy,
+            2,
+        ),
+        "difficulty_score": round(
+            difficulty_score,
+            2,
+        ),
         "first_attempt_success_percentage": (
-            round(first_attempt_success_percentage, 2)
+            round(
+                first_attempt_success_percentage,
+                2,
+            )
             if first_attempt_success_percentage is not None
             else None
         ),
-        "submission_history_problems": submission_history_problems,
+        "submission_history_problems": (
+            submission_history_problems
+        ),
         "coverage_percentage": round(
             coverage_percentage,
             2,
@@ -345,10 +435,13 @@ def _calculate_topic_metrics(
 
 def create_topic(db: Session, payload):
     """Create a new topic."""
+
     name = payload.name.strip()
 
     if not name:
-        raise ValueError("Topic name cannot be empty.")
+        raise ValueError(
+            "Topic name cannot be empty."
+        )
 
     topic = Topic(
         name=name,
@@ -360,15 +453,20 @@ def create_topic(db: Session, payload):
     try:
         db.commit()
         db.refresh(topic)
+
     except IntegrityError:
         db.rollback()
-        raise ValueError("A topic with this name already exists.")
+
+        raise ValueError(
+            "A topic with this name already exists."
+        )
 
     return topic
 
 
 def get_topics(db: Session):
     """Return all topics."""
+
     return db.scalars(
         select(Topic).order_by(Topic.name)
     ).all()
@@ -376,14 +474,24 @@ def get_topics(db: Session):
 
 def create_problem(db: Session, payload):
     """Create a coding problem and associate it with topics."""
+
     topic_ids = set(payload.topic_ids)
 
+    if not topic_ids:
+        raise ValueError(
+            "At least one topic must be selected."
+        )
+
     topics = db.scalars(
-        select(Topic).where(Topic.id.in_(topic_ids))
+        select(Topic).where(
+            Topic.id.in_(topic_ids)
+        )
     ).all()
 
     if len(topics) != len(topic_ids):
-        raise ValueError("One or more selected topics do not exist.")
+        raise ValueError(
+            "One or more selected topics do not exist."
+        )
 
     problem = CodingProblem(
         platform=payload.platform.strip().lower(),
@@ -415,6 +523,7 @@ def create_problem(db: Session, payload):
 
     except IntegrityError:
         db.rollback()
+
         raise ValueError(
             "This problem is already registered for that platform."
         )
@@ -424,18 +533,30 @@ def create_problem(db: Session, payload):
 
 def get_problems(db: Session):
     """Return all registered coding problems."""
+
     return db.scalars(
-        select(CodingProblem).order_by(CodingProblem.title)
+        select(CodingProblem).order_by(
+            CodingProblem.title
+        )
     ).all()
 
 
-def record_attempt(db: Session, user: User, payload):
+def record_attempt(
+    db: Session,
+    user: User,
+    payload,
+):
     """Record a user's attempt and update affected topic mastery."""
 
-    problem = db.get(CodingProblem, payload.problem_id)
+    problem = db.get(
+        CodingProblem,
+        payload.problem_id,
+    )
 
     if problem is None:
-        raise ValueError("Coding problem not found.")
+        raise ValueError(
+            "Coding problem not found."
+        )
 
     if payload.platform_account_id is not None:
         account = db.scalar(
@@ -465,18 +586,11 @@ def record_attempt(db: Session, user: User, payload):
     try:
         db.flush()
 
-        topic_ids = db.scalars(
-            select(ProblemTopic.topic_id).where(
-                ProblemTopic.problem_id == problem.id
-            )
-        ).all()
-
-        for topic_id in topic_ids:
-            update_topic_mastery(
-                db,
-                user.id,
-                topic_id,
-            )
+        _recalculate_problem_topic_masteries(
+            db,
+            user.id,
+            problem.id,
+        )
 
         db.commit()
         db.refresh(attempt)
@@ -508,41 +622,46 @@ def update_attempt(
             "Problem attempt not found or does not belong to you."
         )
 
-    update_data = payload.model_dump(exclude_unset=True)
+    update_data = payload.model_dump(
+        exclude_unset=True
+    )
 
     if not update_data:
-        raise ValueError("At least one field must be provided.")
+        raise ValueError(
+            "At least one field must be provided."
+        )
 
     if (
         "is_solved" in update_data
         and update_data["is_solved"] is None
     ):
-        raise ValueError("is_solved cannot be null.")
+        raise ValueError(
+            "is_solved cannot be null."
+        )
 
     if (
         "attempts_count" in update_data
         and update_data["attempts_count"] is None
     ):
-        raise ValueError("attempts_count cannot be null.")
+        raise ValueError(
+            "attempts_count cannot be null."
+        )
 
     try:
         for field, value in update_data.items():
-            setattr(attempt, field, value)
+            setattr(
+                attempt,
+                field,
+                value,
+            )
 
         db.flush()
 
-        topic_ids = db.scalars(
-            select(ProblemTopic.topic_id).where(
-                ProblemTopic.problem_id == attempt.problem_id
-            )
-        ).all()
-
-        for topic_id in topic_ids:
-            update_topic_mastery(
-                db,
-                user.id,
-                topic_id,
-            )
+        _recalculate_problem_topic_masteries(
+            db,
+            user.id,
+            attempt.problem_id,
+        )
 
         db.commit()
         db.refresh(attempt)
@@ -575,7 +694,11 @@ def record_submission(
         )
 
     latest_submission_number = db.scalar(
-        select(func.max(ProblemSubmission.submission_number)).where(
+        select(
+            func.max(
+                ProblemSubmission.submission_number
+            )
+        ).where(
             ProblemSubmission.problem_attempt_id == attempt.id
         )
     )
@@ -601,33 +724,31 @@ def record_submission(
             payload.submitted_at
         )
 
-    submission = ProblemSubmission(**submission_data)
+    submission = ProblemSubmission(
+        **submission_data
+    )
+
     db.add(submission)
 
     try:
         db.flush()
 
-        topic_ids = db.scalars(
-            select(ProblemTopic.topic_id).where(
-                ProblemTopic.problem_id == attempt.problem_id
-            )
-        ).all()
-
-        for topic_id in topic_ids:
-            update_topic_mastery(
-                db,
-                user.id,
-                topic_id,
-            )
+        _recalculate_problem_topic_masteries(
+            db,
+            user.id,
+            attempt.problem_id,
+        )
 
         db.commit()
         db.refresh(submission)
 
     except IntegrityError:
         db.rollback()
+
         raise ValueError(
             "This submission number already exists for this attempt."
         )
+
     except Exception:
         db.rollback()
         raise
@@ -660,6 +781,7 @@ def update_topic_mastery(
             user_id=user_id,
             topic_id=topic_id,
         )
+
         db.add(mastery)
 
     mastery.mastery_score = metrics["mastery_score"]
@@ -674,13 +796,20 @@ def update_topic_mastery(
     return mastery
 
 
-def get_user_topic_mastery(db: Session, user: User):
+def get_user_topic_mastery(
+    db: Session,
+    user: User,
+):
     """Return mastery records with dynamically calculated metrics."""
 
     masteries = db.scalars(
         select(TopicMastery)
-        .where(TopicMastery.user_id == user.id)
-        .order_by(TopicMastery.mastery_score.asc())
+        .where(
+            TopicMastery.user_id == user.id
+        )
+        .order_by(
+            TopicMastery.mastery_score.asc()
+        )
     ).all()
 
     results = []

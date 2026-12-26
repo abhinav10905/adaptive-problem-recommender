@@ -37,6 +37,12 @@ from recommender.topic_mastery.service import (
     record_submission,
 )
 
+from recommender.topic_mastery.ingestion import (
+    initialize_topics,
+    sync_leetcode_problems,
+    sync_codeforces_problems,
+)
+
 
 router = APIRouter(
     prefix="/topic-mastery",
@@ -48,7 +54,6 @@ DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
-# Only administrators can create shared topics and problems.
 def require_admin(current_user: CurrentUser) -> User:
     if not current_user.is_admin:
         raise HTTPException(
@@ -81,6 +86,18 @@ def create_new_topic(
         )
 
 
+@router.post("/topics/initialize")
+def initialize_shared_topics(
+    db: DbSession,
+    current_user: AdminUser,
+):
+    try:
+        return initialize_topics(db)
+    except Exception:
+        db.rollback()
+        raise
+
+
 @router.get(
     "/topics",
     response_model=list[TopicResponse],
@@ -90,6 +107,42 @@ def list_topics(
     current_user: CurrentUser,
 ):
     return get_topics(db)
+
+
+@router.post(
+    "/ingestion/leetcode",
+)
+def sync_leetcode_ingestion(
+    db: DbSession,
+    current_user: AdminUser,
+    dry_run: bool = Query(default=True),
+):
+    try:
+        return sync_leetcode_problems(
+            db,
+            dry_run=dry_run,
+        )
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.post(
+    "/ingestion/codeforces",
+)
+def sync_codeforces_ingestion(
+    db: DbSession,
+    current_user: AdminUser,
+    dry_run: bool = Query(default=True),
+):
+    try:
+        return sync_codeforces_problems(
+            db,
+            dry_run=dry_run,
+        )
+    except Exception:
+        db.rollback()
+        raise
 
 
 @router.post(
