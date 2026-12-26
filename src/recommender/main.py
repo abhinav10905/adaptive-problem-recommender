@@ -1,3 +1,4 @@
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -40,10 +41,14 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# Frontend development origins
+# Allowed frontend origins
 origins = [
+    # Local development
     "http://localhost:5173",
     "http://127.0.0.1:5173",
+
+    # Deployed frontend
+    "https://adaptive-problem-recommender-ogip.vercel.app",
 ]
 
 app.add_middleware(
@@ -54,6 +59,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Register application routers
 app.include_router(auth_router)
 app.include_router(profile_router)
 app.include_router(platform_router)
