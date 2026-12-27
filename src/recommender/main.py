@@ -10,6 +10,18 @@ from recommender.integrations.leetcode.routes import (
     router as leetcode_router,
 )
 
+from recommender.integrations.codeforces.routes import (
+    router as codeforces_router,
+)
+
+from recommender.integrations.codechef.routes import (
+    router as codechef_router,
+)
+
+from recommender.integrations.hackerrank.routes import (
+    router as hackerrank_router,
+)
+
 from recommender.topic_mastery.routes import (
     router as topic_mastery_router,
 )
@@ -18,38 +30,32 @@ from recommender.recommendations.routes import (
     router as recommendations_router,
 )
 
-from recommender.planner.routes import (
-    router as planner_router,
-)
-
-from recommender.prediction.routes import (
-    router as prediction_router,
-)
+from recommender.planner.routes import router as planner_router
+from recommender.prediction.routes import router as prediction_router
 
 from recommender.learning_paths.routes import (
     router as learning_paths_router,
 )
 
-from recommender.analytics.routes import (
-    router as analytics_router,
-)
+from recommender.analytics.routes import router as analytics_router
 
 
 app = FastAPI(
     title="Adaptive Problem Recommender",
-    description="An intelligent platform for personalized coding problem recommendations.",
+    description=(
+        "An intelligent platform for personalized coding "
+        "problem recommendations."
+    ),
     version="1.0.0",
 )
 
-# Allowed frontend origins
+
 origins = [
-    # Local development
     "http://localhost:5173",
     "http://127.0.0.1:5173",
-
-    # Deployed frontend
     "https://adaptive-problem-recommender-ogip.vercel.app",
 ]
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -59,11 +65,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Register application routers
+
 app.include_router(auth_router)
 app.include_router(profile_router)
 app.include_router(platform_router)
+
 app.include_router(leetcode_router)
+app.include_router(codeforces_router)
+app.include_router(codechef_router)
+app.include_router(hackerrank_router)
+
 app.include_router(topic_mastery_router)
 app.include_router(recommendations_router)
 app.include_router(planner_router)
