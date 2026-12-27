@@ -1,10 +1,20 @@
+
 import type { PlatformAccount } from '../types'
-import { LayoutDashboard, BookOpen, Code2, CalendarDays, Brain, BarChart3 } from 'lucide-react'
+import {
+  LayoutDashboard,
+  BookOpen,
+  Code2,
+  CalendarDays,
+  Brain,
+  BarChart3,
+  Bot,
+} from 'lucide-react'
 
 export const navigation = [
   { label: 'Dashboard', icon: LayoutDashboard },
   { label: 'Learning Path', icon: BookOpen },
   { label: 'Problems', icon: Code2 },
+  { label: 'CodeNudge', icon: Bot },
   { label: 'Daily Planner', icon: CalendarDays },
   { label: 'Revision', icon: Brain },
   { label: 'Analytics', icon: BarChart3 },

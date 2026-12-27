@@ -39,6 +39,10 @@ from recommender.learning_paths.routes import (
 
 from recommender.analytics.routes import router as analytics_router
 
+from recommender.codenudge.routes import (
+    router as codenudge_router,
+)
+
 
 app = FastAPI(
     title="Adaptive Problem Recommender",
@@ -81,6 +85,9 @@ app.include_router(planner_router)
 app.include_router(prediction_router)
 app.include_router(learning_paths_router)
 app.include_router(analytics_router)
+
+# CodeNudge
+app.include_router(codenudge_router)
 
 
 @app.get("/")

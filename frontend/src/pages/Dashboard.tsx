@@ -22,6 +22,7 @@ import { useNavigate } from 'react-router-dom'
 import api from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 import Analytics from './Analytics'
+import CodeNudge from './CodeNudge'
 import { SettingsPage } from '../components/SettingsPage'
 import { LearningPathPage } from '../components/LearningPathPage'
 import { DailyPlannerPage } from '../components/DailyPlannerPage'
@@ -128,8 +129,6 @@ function PlatformCard({
   const info = platformInfo[data.platform]
   const snapshot = data.snapshot
 
-  // Explicit type guards: these variables are snapshot objects or null,
-  // never boolean values.
   const leetcode: LeetCodeSnapshot | null =
     snapshot && isLeetCodeSnapshot(snapshot) ? snapshot : null
 
@@ -822,6 +821,8 @@ export function Dashboard() {
         <div className="mx-auto max-w-[1500px] space-y-7 p-5 md:p-8">
           {activePage === 'Settings' ? (
             <SettingsPage />
+          ) : activePage === 'CodeNudge' ? (
+            <CodeNudge />
           ) : activePage === 'Analytics' ? (
             <Analytics />
           ) : activePage === 'Learning Path' ? (
