@@ -32,7 +32,7 @@ const PLATFORM_NAMES: Record<string, string> = {
   leetcode: 'LeetCode', codeforces: 'Codeforces', codechef: 'CodeChef', hackerrank: 'HackerRank',
 }
 
-export default function ProblemsPage() {
+export default function ProblemsPage({ onAttemptRecorded }: { onAttemptRecorded: () => void }) {
   const [recommendations, setRecommendations] = useState<TopicRecommendation[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -124,6 +124,7 @@ export default function ProblemsPage() {
         ...(attemptNotes.trim() ? { notes: attemptNotes.trim() } : {}),
       })
       setAttemptSuccess(`Attempt for "${selectedProblem.title}" was recorded. Your topic mastery and analytics have been updated.`)
+      onAttemptRecorded()
       setSelectedProblem(null)
       setAttemptCount('1')
       setTimeTaken('')
