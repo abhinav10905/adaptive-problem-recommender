@@ -67,7 +67,7 @@ export function RevisionPage({
             </p>
             <h2 className="mt-2 text-2xl font-bold">Revision Center</h2>
             <p className="mt-2 text-sm text-slate-400">
-              Review previously solved problems to strengthen long-term retention.
+              Revisit previously attempted problems at the right intervals to strengthen long-term retention.
             </p>
             <p className="mt-2 text-xs text-slate-500">
               Schedule date: {formattedDate}
