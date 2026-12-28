@@ -328,6 +328,12 @@ export default function Analytics() {
         ))}
       </section>
 
+      {overview.total_attempts === 0 && (
+        <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-4 py-3 text-sm text-amber-200">
+          No in-app practice attempts were recorded in this period. Open Problem Explorer and log an attempt after practicing to build your activity, accuracy and time analytics.
+        </div>
+      )}
+
       <section className="grid gap-5 xl:grid-cols-3">
         <div className="rounded-2xl border border-slate-800 bg-[#111c2e] p-5 xl:col-span-2">
           <div className="mb-6">
@@ -338,6 +344,13 @@ export default function Analytics() {
           </div>
 
           <div className="h-72 w-full">
+            {overview.total_attempts === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-slate-700 px-5 text-center">
+                <Activity size={27} className="text-slate-500" />
+                <p className="mt-3 text-sm font-medium text-slate-300">Your activity chart will appear here</p>
+                <p className="mt-1 max-w-sm text-xs leading-5 text-slate-500">Record practice attempts in Problem Explorer to see daily progress.</p>
+              </div>
+            ) : (
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={chartData}>
                 <defs>
@@ -411,6 +424,7 @@ export default function Analytics() {
                 />
               </AreaChart>
             </ResponsiveContainer>
+            )}
           </div>
 
           <div className="mt-3 flex flex-wrap gap-5 text-xs text-slate-400">
