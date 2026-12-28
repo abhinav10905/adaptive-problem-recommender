@@ -23,6 +23,7 @@ import api from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 import Analytics from './Analytics'
 import CodeNudge from './CodeNudge'
+import { DashboardInsights } from '../components/DashboardInsights'
 import { SettingsPage } from '../components/SettingsPage'
 import { LearningPathPage } from '../components/LearningPathPage'
 import { DailyPlannerPage } from '../components/DailyPlannerPage'
@@ -439,8 +440,7 @@ export function Dashboard() {
       for (const platform of platformKeys) {
         const account = accounts.find(
           (item) =>
-            item.platform?.trim().toLowerCase() === platform &&
-            item.is_active === true,
+            item.platform?.trim().toLowerCase() === platform,
         )
 
         if (account) {
@@ -456,7 +456,7 @@ export function Dashboard() {
         initialData[platform] = {
           platform,
           account,
-          loading: Boolean(account),
+          loading: Boolean(account?.is_active),
           error: '',
           snapshot: null,
         }
@@ -939,29 +939,7 @@ export function Dashboard() {
               </section>
 
               <section className="grid gap-5 xl:grid-cols-3">
-                <div className="rounded-2xl border border-slate-800 bg-[#111c2e] p-5 xl:col-span-2">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="font-semibold">Learning Activity</h3>
-                      <p className="mt-1 text-xs text-slate-400">
-                        Your practice activity will appear here when an activity-history endpoint is available.
-                      </p>
-                    </div>
-                    <span className="rounded-lg bg-slate-700/60 px-3 py-1.5 text-xs text-slate-400">
-                      No activity feed
-                    </span>
-                  </div>
-
-                  <div className="mt-6 flex min-h-48 flex-col items-center justify-center rounded-xl border border-dashed border-slate-700 px-5 text-center">
-                    <Clock3 size={28} className="text-slate-500" />
-                    <p className="mt-3 text-sm font-medium text-slate-300">
-                      Activity history is not connected yet
-                    </p>
-                    <p className="mt-1 max-w-md text-xs leading-5 text-slate-500">
-                      Platform totals are available above. A dated activity feed is needed to display a genuine daily practice chart.
-                    </p>
-                  </div>
-                </div>
+                <DashboardInsights />
 
                 <div className="rounded-2xl border border-slate-800 bg-[#111c2e] p-5">
                   <div className="flex items-center justify-between">
@@ -1018,33 +996,18 @@ export function Dashboard() {
               </section>
 
               <section className="grid gap-5 xl:grid-cols-3">
-                <div className="rounded-2xl border border-slate-800 bg-[#111c2e] p-5 xl:col-span-2">
-                  <div className="mb-5 flex items-center justify-between">
-                    <div>
-                      <h3 className="font-semibold">Recent Problem Activity</h3>
-                      <p className="mt-1 text-xs text-slate-400">
-                        Recent attempts will appear here when the backend provides an activity-history feed.
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => setActivePage('Problems')}
-                      className="flex items-center gap-1 text-xs text-violet-400"
-                    >
-                      View problems <ChevronRight size={15} />
-                    </button>
-                  </div>
-
-                  <div className="flex min-h-32 flex-col items-center justify-center rounded-xl border border-dashed border-slate-700 px-4 text-center">
-                    <Code2 size={25} className="text-slate-500" />
-                    <p className="mt-3 text-sm text-slate-300">
-                      No recent activity feed available
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Your recommendations and revision schedule are available in their respective sections.
-                    </p>
-                  </div>
+                <div className="xl:col-span-2 rounded-2xl border border-slate-800 bg-[#111c2e] p-5">
+                  <h3 className="font-semibold">Keep your momentum</h3>
+                  <p className="mt-2 text-sm leading-6 text-slate-400">
+                    Review your recent attempts and daily activity above, then use your learning path to choose the next topic to strengthen.
+                  </p>
+                  <button
+                    onClick={() => setActivePage('Analytics')}
+                    className="mt-4 flex items-center gap-1 text-xs font-semibold text-violet-400 hover:text-violet-300"
+                  >
+                    View detailed analytics <ChevronRight size={15} />
+                  </button>
                 </div>
-
                 <div className="rounded-2xl border border-violet-500/20 bg-gradient-to-br from-violet-600/20 to-[#111c2e] p-5">
                   <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-violet-500/20 text-violet-300">
                     <Brain size={22} />
