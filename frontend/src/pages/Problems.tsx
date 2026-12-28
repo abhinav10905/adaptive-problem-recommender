@@ -54,7 +54,70 @@ export default function ProblemsPage({ onAttemptRecorded }: { onAttemptRecorded:
       setLoading(true)
       setError('')
       const response = await api.get<TopicRecommendation[]>('/recommendations/difficulty', { params: { limit: 20 } })
-      setRecommendations(Array.isArray(response.data) ? response.data : [])
+      const personalized = Array.isArray(response.data) ? response.data : []
+
+      // The difficulty endpoint intentionally excludes previously attempted problems.
+      // If that leaves the explorer empty, fall back to the active learning-path
+      // problems so the page remains useful instead of showing an empty catalogue.
+      const hasPersonalizedProblems = personalized.some(
+        (topic) => Array.isArray(topic.problems) && topic.problems.length > 0,
+      )
+
+      if (hasPersonalizedProblems) {
+        setRecommendations(personalized)
+        return
+      }
+
+      try {
+        const pathResponse = await api.get<{
+          learning_path?: Array<{
+            topic_id: string
+            topic_name: string
+            recommended_difficulty: string
+            recommendation_reason: string
+            is_unlocked: boolean
+            problems?: Array<{
+              problem_id: string
+              platform: string
+              external_problem_id: string
+              title: string
+              problem_url: string | null
+              difficulty: string
+              recommendation_reason?: string
+              is_preview?: boolean
+            }>
+          }>
+        }>('/learning-paths/my-path')
+
+        const fallback = (pathResponse.data.learning_path ?? [])
+          .filter((topic) => topic.is_unlocked)
+          .map((topic) => ({
+            topic_id: topic.topic_id,
+            topic_name: topic.topic_name,
+            mastery_score: 0,
+            accuracy_percentage: 0,
+            recent_attempts: 0,
+            recent_solved: 0,
+            recent_accuracy_percentage: 0,
+            recommended_difficulty: topic.recommended_difficulty,
+            recommendation_reason: topic.recommendation_reason,
+            problems: (topic.problems ?? [])
+              .filter((problem) => !problem.is_preview)
+              .map((problem) => ({
+                id: problem.problem_id,
+                platform: problem.platform,
+                external_problem_id: problem.external_problem_id,
+                title: problem.title,
+                problem_url: problem.problem_url,
+                difficulty: problem.difficulty,
+              })),
+          }))
+
+        setRecommendations(fallback)
+      } catch (fallbackError) {
+        console.error('Failed to load learning-path problem fallback:', fallbackError)
+        setRecommendations(personalized)
+      }
     } catch (requestError) {
       console.error('Failed to load problem recommendations:', requestError)
       setError('We could not load your personalized problems. Please try again.')
