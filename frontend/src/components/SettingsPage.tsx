@@ -21,6 +21,8 @@ export function SettingsPage() {
   const [connecting, setConnecting] = useState(false)
   const [syncingAccountId, setSyncingAccountId] = useState<string | null>(null)
   const [disconnectingAccountId, setDisconnectingAccountId] = useState<string | null>(null)
+  const [verificationBusyId, setVerificationBusyId] = useState<string | null>(null)
+  const [challengeByAccount, setChallengeByAccount] = useState<Record<string, { token: string; instructions: string; expires_at: string }>>({})
 
   const [platform, setPlatform] = useState('leetcode')
   const [username, setUsername] = useState('')
@@ -136,10 +138,8 @@ export function SettingsPage() {
   }
 
   async function handleSync(account: PlatformAccount) {
-    if (account.platform.toLowerCase() !== 'leetcode') {
-      setError(
-        'Synchronization is not currently available for this platform.',
-      )
+    if (!['leetcode', 'codeforces'].includes(account.platform.toLowerCase())) {
+      setError('Synchronization is not currently available for this platform.')
       return
     }
 
@@ -149,7 +149,7 @@ export function SettingsPage() {
       setSuccess('')
 
       const response = await api.post(
-        `/integrations/leetcode/${account.id}/sync`,
+        `/integrations/${account.platform.toLowerCase()}/${account.id}/sync`,
       )
 
       const message =
@@ -165,11 +165,57 @@ export function SettingsPage() {
       setError(
         getErrorMessage(
           requestError,
-          'Unable to synchronize your LeetCode account.',
+          `Unable to synchronize your ${account.platform} account.`,
         ),
       )
     } finally {
       setSyncingAccountId(null)
+    }
+  }
+
+  async function handleGenerateChallenge(account: PlatformAccount) {
+    try {
+      setVerificationBusyId(account.id)
+      setError('')
+      setSuccess('')
+      const response = await api.post(
+        `/users/me/platform-accounts/${account.id}/verification-challenge`,
+      )
+      setChallengeByAccount((current) => ({
+        ...current,
+        [account.id]: response.data,
+      }))
+      setSuccess('Verification challenge generated. Add the token to your public profile field, then verify ownership.')
+    } catch (requestError) {
+      setError(getErrorMessage(requestError, 'Unable to generate a verification challenge.'))
+    } finally {
+      setVerificationBusyId(null)
+    }
+  }
+
+  async function handleVerifyOwnership(account: PlatformAccount) {
+    try {
+      setVerificationBusyId(account.id)
+      setError('')
+      setSuccess('')
+      const response = await api.post(
+        `/users/me/platform-accounts/${account.id}/verify`,
+      )
+      setSuccess(
+        typeof response.data?.message === 'string'
+          ? response.data.message
+          : 'Platform ownership verified successfully.',
+      )
+      setChallengeByAccount((current) => {
+        const next = { ...current }
+        delete next[account.id]
+        return next
+      })
+      await loadAccounts()
+    } catch (requestError) {
+      setError(getErrorMessage(requestError, 'Unable to verify platform ownership.'))
+    } finally {
+      setVerificationBusyId(null)
     }
   }
 
@@ -397,7 +443,34 @@ export function SettingsPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {account.platform.toLowerCase() === 'leetcode' && (
+                      {['leetcode', 'codeforces'].includes(account.platform.toLowerCase()) && !account.is_verified && (
+                        <button
+                          onClick={() => void handleGenerateChallenge(account)}
+                          disabled={verificationBusyId === account.id || isSyncing || isDisconnecting || !account.is_active}
+                          className="rounded-lg border border-cyan-500/30 px-3 py-2.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-50"
+                        >
+                          {verificationBusyId === account.id ? 'Working...' : 'Generate verification token'}
+                        </button>
+                      )}
+
+                      {challengeByAccount[account.id] && (
+                        <div className="basis-full rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-3 text-xs text-slate-300">
+                          <p>{challengeByAccount[account.id].instructions}</p>
+                          <code className="mt-2 block break-all rounded bg-slate-950 p-2 text-cyan-300">{challengeByAccount[account.id].token}</code>
+                          <p className="mt-1 text-slate-500">Expires: {formatDate(challengeByAccount[account.id].expires_at)}</p>
+                          <button
+                            onClick={() => void navigator.clipboard.writeText(challengeByAccount[account.id].token)}
+                            className="mt-2 rounded border border-slate-700 px-2 py-1 hover:bg-slate-800"
+                          >Copy token</button>
+                          <button
+                            onClick={() => void handleVerifyOwnership(account)}
+                            disabled={verificationBusyId === account.id}
+                            className="ml-2 rounded bg-cyan-600 px-2 py-1 font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
+                          >Verify ownership</button>
+                        </div>
+                      )}
+
+                      {account.is_verified && ['leetcode', 'codeforces'].includes(account.platform.toLowerCase()) && (
                         <button
                           onClick={() => void handleSync(account)}
                           disabled={
