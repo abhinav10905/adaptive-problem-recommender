@@ -92,6 +92,10 @@ def create_platform_account(
         existing.is_active = True
         existing.is_verified = False
         existing.last_synced_at = None
+        existing.verification_token_hash = None
+        existing.verification_expires_at = None
+        existing.verification_attempts = 0
+        existing.verification_last_requested_at = None
 
         try:
             db.commit()
@@ -177,6 +181,10 @@ def update_platform_account(
         if username_changed:
             account.is_verified = False
             account.last_synced_at = None
+            account.verification_token_hash = None
+            account.verification_expires_at = None
+            account.verification_attempts = 0
+            account.verification_last_requested_at = None
 
     for field, value in updates.items():
         if field not in {"platform_username", "profile_url"}:
@@ -213,6 +221,10 @@ def disconnect_platform_account(
 
     account.is_active = False
     account.is_verified = False
+    account.verification_token_hash = None
+    account.verification_expires_at = None
+    account.verification_attempts = 0
+    account.verification_last_requested_at = None
 
     try:
         db.commit()
