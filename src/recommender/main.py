@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from recommender.users.routes import router as auth_router
+from recommender.users.google_auth import router as google_auth_router
 from recommender.users.profile_routes import router as profile_router
 from recommender.users.platform_routes import router as platform_router
 
@@ -58,6 +59,7 @@ origins = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "https://adaptive-problem-recommender-ogip.vercel.app",
+    "https://adaptive-problem-recommender-iota.vercel.app",
 ]
 
 
@@ -71,6 +73,7 @@ app.add_middleware(
 
 
 app.include_router(auth_router)
+app.include_router(google_auth_router)
 app.include_router(profile_router)
 app.include_router(platform_router)
 

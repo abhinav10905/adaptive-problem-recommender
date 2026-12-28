@@ -1,4 +1,3 @@
-
 import api from './api'
 
 export interface User {
@@ -24,13 +23,13 @@ interface TokenResponse {
   token_type: string
 }
 
-// Register a new user
+// Register a new user using the existing email/password flow.
 export async function registerUser(data: RegisterData): Promise<User> {
   const response = await api.post<User>('/auth/register', data)
   return response.data
 }
 
-// Login using OAuth2 form data
+// Login using the existing OAuth2 password form.
 export async function loginUser(
   credentials: LoginCredentials,
 ): Promise<User> {
@@ -51,19 +50,30 @@ export async function loginUser(
 
   localStorage.setItem('access_token', response.data.access_token)
 
-  // Retrieve the authenticated user's profile
   const userResponse = await api.get<User>('/auth/me')
-
   return userResponse.data
 }
 
-// Retrieve the currently authenticated user
+// Exchange a Google Identity Services ID token for an APR access token.
+export async function loginWithGoogle(
+  credential: string,
+): Promise<User> {
+  const response = await api.post<TokenResponse>(
+    '/auth/google',
+    { credential },
+  )
+
+  localStorage.setItem('access_token', response.data.access_token)
+
+  const userResponse = await api.get<User>('/auth/me')
+  return userResponse.data
+}
+
 export async function getCurrentUser(): Promise<User> {
   const response = await api.get<User>('/auth/me')
   return response.data
 }
 
-// Logout
 export function logoutUser(): void {
   localStorage.removeItem('access_token')
 }

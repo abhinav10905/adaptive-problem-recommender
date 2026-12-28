@@ -1,11 +1,13 @@
-
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Code2, Loader2 } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
+import { GoogleSignInButton } from '../components/GoogleSignInButton'
 import { registerUser } from '../lib/auth'
 
 export default function Register() {
   const navigate = useNavigate()
+  const { googleLogin } = useAuth()
 
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
@@ -22,106 +24,154 @@ export default function Register() {
       await registerUser({ username, email, password })
       navigate('/login', { replace: true })
     } catch {
-      setError('Registration failed. This email or username may already be in use.')
+      setError(
+        'Registration failed. This email or username may already be in use.',
+      )
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function handleGoogleCredential(credential: string) {
+    setError('')
+    setSubmitting(true)
+
+    try {
+      await googleLogin(credential)
+      navigate('/', { replace: true })
+    } catch (requestError) {
+      const message =
+        requestError instanceof Error
+          ? requestError.message
+          : 'Google sign-in failed. Please try again.'
+      setError(message)
     } finally {
       setSubmitting(false)
     }
   }
 
   return (
-    <div className="min-h-screen bg-[#0b1120] flex items-center justify-center px-4 py-10">
+    <div className="flex min-h-screen items-center justify-center bg-[#0b1120] px-4 py-10">
       <div className="w-full max-w-md">
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-indigo-500/15 text-indigo-400 mb-4">
+        <div className="mb-8 text-center">
+          <div className="mb-4 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-400">
             <Code2 size={30} />
           </div>
           <h1 className="text-2xl font-bold text-white">
             Adaptive Problem Recommender
           </h1>
-          <p className="text-slate-400 mt-2">
+          <p className="mt-2 text-slate-400">
             Build better coding habits with personalized recommendations.
           </p>
         </div>
 
-        <form
-          onSubmit={handleSubmit}
-          className="bg-[#111a2e] border border-slate-800 rounded-2xl p-8 space-y-5"
-        >
+        <div className="space-y-5 rounded-2xl border border-slate-800 bg-[#111a2e] p-8">
           <div>
             <h2 className="text-xl font-semibold text-white">Create account</h2>
-            <p className="text-sm text-slate-400 mt-1">
-              Enter your details to get started.
+            <p className="mt-1 text-sm text-slate-400">
+              Start with Google or create an account using email and password.
             </p>
           </div>
 
           {error && (
-            <div className="rounded-lg bg-red-500/10 border border-red-500/30 p-3 text-sm text-red-400">
+            <div
+              className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-400"
+              role="alert"
+            >
               {error}
             </div>
           )}
 
-          <div>
-            <label className="block text-sm text-slate-300 mb-2">
-              Username
-            </label>
-            <input
-              type="text"
-              required
-              minLength={3}
-              maxLength={50}
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              placeholder="Choose a username"
-              className="w-full rounded-lg bg-[#0b1120] border border-slate-700 px-4 py-3 text-white outline-none focus:border-indigo-500"
-            />
+          <GoogleSignInButton onCredential={handleGoogleCredential} />
+
+          <div className="flex items-center gap-3">
+            <div className="h-px flex-1 bg-slate-800" />
+            <span className="text-xs text-slate-500">OR USE EMAIL</span>
+            <div className="h-px flex-1 bg-slate-800" />
           </div>
 
-          <div>
-            <label className="block text-sm text-slate-300 mb-2">
-              Email address
-            </label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@example.com"
-              className="w-full rounded-lg bg-[#0b1120] border border-slate-700 px-4 py-3 text-white outline-none focus:border-indigo-500"
-            />
-          </div>
+          <form onSubmit={handleSubmit} className="space-y-5">
+            <div>
+              <label
+                htmlFor="register-username"
+                className="mb-2 block text-sm text-slate-300"
+              >
+                Username
+              </label>
+              <input
+                id="register-username"
+                type="text"
+                required
+                minLength={3}
+                maxLength={50}
+                autoComplete="username"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                placeholder="Choose a username"
+                className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-4 py-3 text-white outline-none focus:border-indigo-500"
+              />
+            </div>
 
-          <div>
-            <label className="block text-sm text-slate-300 mb-2">
-              Password
-            </label>
-            <input
-              type="password"
-              required
-              minLength={8}
-              maxLength={128}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="At least 8 characters"
-              className="w-full rounded-lg bg-[#0b1120] border border-slate-700 px-4 py-3 text-white outline-none focus:border-indigo-500"
-            />
-          </div>
+            <div>
+              <label
+                htmlFor="register-email"
+                className="mb-2 block text-sm text-slate-300"
+              >
+                Email address
+              </label>
+              <input
+                id="register-email"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="you@example.com"
+                className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-4 py-3 text-white outline-none focus:border-indigo-500"
+              />
+            </div>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-medium py-3 transition-colors"
-          >
-            {submitting && <Loader2 size={18} className="animate-spin" />}
-            {submitting ? 'Creating account...' : 'Create account'}
-          </button>
+            <div>
+              <label
+                htmlFor="register-password"
+                className="mb-2 block text-sm text-slate-300"
+              >
+                Password
+              </label>
+              <input
+                id="register-password"
+                type="password"
+                required
+                minLength={8}
+                maxLength={128}
+                autoComplete="new-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder="At least 8 characters"
+                className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-4 py-3 text-white outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 py-3 font-medium text-white transition-colors hover:bg-indigo-500 disabled:opacity-60"
+            >
+              {submitting && <Loader2 size={18} className="animate-spin" />}
+              {submitting ? 'Creating account...' : 'Create account with email'}
+            </button>
+          </form>
 
           <p className="text-center text-sm text-slate-400">
             Already have an account?{' '}
-            <Link to="/login" className="text-indigo-400 hover:text-indigo-300">
+            <Link
+              to="/login"
+              className="text-indigo-400 hover:text-indigo-300"
+            >
               Sign in
             </Link>
           </p>
-        </form>
+        </div>
       </div>
     </div>
   )

@@ -1,4 +1,3 @@
-
 import sys
 from pathlib import Path
 from logging.config import fileConfig
@@ -15,6 +14,7 @@ from recommender.database.base import Base
 from recommender.database.connection import engine
 from recommender.database import models  # noqa: F401
 from recommender.database import platform_profile_models  # noqa: F401
+from recommender.database import google_identity_models  # noqa: F401
 from recommender.core.config import settings
 
 

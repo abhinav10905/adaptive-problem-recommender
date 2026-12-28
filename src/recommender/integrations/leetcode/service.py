@@ -12,7 +12,7 @@ from recommender.users.platform_service import get_platform_account
 def sync_leetcode_statistics(
     db: Session, user: User, account_id: UUID
 ) -> PlatformStatistic:
-    """Fetch and save a new LeetCode statistics snapshot."""
+    """Fetch and save a public LeetCode statistics snapshot."""
     account = get_platform_account(db, user, account_id)
     if account.platform.lower() != "leetcode":
         raise ValueError(
@@ -20,11 +20,9 @@ def sync_leetcode_statistics(
         )
     if not account.is_active:
         raise ValueError("This LeetCode account is disconnected.")
-    if not account.is_verified:
-        raise ValueError(
-            "Verify ownership of this LeetCode account before syncing."
-        )
 
+    # Public profile statistics can be imported for a linked profile.
+    # is_verified remains false unless a real ownership proof is completed.
     statistics = fetch_public_stats(account.platform_username)
     snapshot = PlatformStatistic(
         platform_account_id=account.id, **statistics

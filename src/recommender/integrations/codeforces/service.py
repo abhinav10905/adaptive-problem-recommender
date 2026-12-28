@@ -31,10 +31,6 @@ def sync_codeforces_profile(
     db: Session, user: User, account_id: UUID
 ) -> PlatformProfileSnapshot:
     account = _get_owned_codeforces_account(db, user, account_id)
-    if not account.is_verified:
-        raise ValueError(
-            "Verify ownership of this Codeforces account before syncing."
-        )
     handle = account.platform_username
 
     try:
