@@ -20,6 +20,7 @@ import { useNavigate } from 'react-router-dom'
 import api from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 import Analytics from './Analytics'
+import ProblemsPage from './Problems'
 import CodeNudge from './CodeNudge'
 import { DashboardInsights } from '../components/DashboardInsights'
 import { SettingsPage } from '../components/SettingsPage'
@@ -808,6 +809,8 @@ export function Dashboard() {
             <SettingsPage />
           ) : activePage === 'CodeNudge' ? (
             <CodeNudge />
+          ) : activePage === 'Problems' ? (
+            <ProblemsPage />
           ) : activePage === 'Analytics' ? (
             <Analytics />
           ) : activePage === 'Learning Path' ? (
