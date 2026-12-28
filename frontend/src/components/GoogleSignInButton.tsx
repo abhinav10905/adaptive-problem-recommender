@@ -58,6 +58,9 @@ export function GoogleSignInButton({
       return
     }
 
+    // Capture a definitely defined value for the asynchronous callback below.
+    const configuredClientId: string = clientId
+
     let cancelled = false
     let script: HTMLScriptElement | null = null
 
@@ -71,7 +74,7 @@ export function GoogleSignInButton({
       }
 
       window.google.accounts.id.initialize({
-        client_id: clientId,
+        client_id: configuredClientId,
         callback: (response) => {
           if (response.credential) {
             void callbackRef.current(response.credential)
