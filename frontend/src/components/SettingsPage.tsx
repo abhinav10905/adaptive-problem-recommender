@@ -42,7 +42,7 @@ function getProfileUrl(platform: string, username: string): string {
   }
 }
 
-export function SettingsPage() {
+export function SettingsPage({ onPreferencesSaved }: { onPreferencesSaved?: () => void }) {
   const [accounts, setAccounts] = useState<PlatformAccount[]>([])
   const [loading, setLoading] = useState(true)
   const [connecting, setConnecting] = useState(false)
@@ -268,7 +268,7 @@ export function SettingsPage() {
         </div>
       </section>
 
-      <LearningPreferencesCard />
+      <LearningPreferencesCard onSaved={onPreferencesSaved} />
 
       {error && (
         <div className="flex items-start justify-between gap-3 rounded-xl border border-red-500/20 bg-red-500/5 px-4 py-3 text-sm text-red-300">
