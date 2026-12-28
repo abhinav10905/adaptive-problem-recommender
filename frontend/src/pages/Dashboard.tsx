@@ -466,7 +466,7 @@ export function Dashboard() {
       await Promise.all(
         platformKeys.map(async (platform) => {
           const account = accountByPlatform.get(platform)
-          if (!account) return
+          if (!account || !account.is_active) return
 
           try {
             if (platform === 'leetcode') {
@@ -667,7 +667,7 @@ export function Dashboard() {
   ]
 
   const connectedPlatformCount = platformKeys.filter(
-    (platform) => platformData[platform].account !== null,
+    (platform) => platformData[platform].account?.is_active === true,
   ).length
 
   const loadedPlatformCount = platformKeys.filter(
