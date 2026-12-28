@@ -1,4 +1,3 @@
-
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -6,9 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from recommender.database.models import PlatformAccount, User
-from recommender.database.platform_profile_models import (
-    PlatformProfileSnapshot,
-)
+from recommender.database.platform_profile_models import PlatformProfileSnapshot
 from recommender.integrations.codeforces.client import (
     fetch_all_user_submissions,
     fetch_user_info,
@@ -18,29 +15,26 @@ from recommender.users.platform_service import get_platform_account
 
 
 def _get_owned_codeforces_account(
-    db: Session,
-    user: User,
-    account_id: UUID,
+    db: Session, user: User, account_id: UUID
 ) -> PlatformAccount:
     account = get_platform_account(db, user, account_id)
-
     if account.platform.lower() != "codeforces":
         raise ValueError(
             "The selected platform account is not a Codeforces account."
         )
-
     if not account.is_active:
         raise ValueError("This Codeforces account is disconnected.")
-
     return account
 
 
 def sync_codeforces_profile(
-    db: Session,
-    user: User,
-    account_id: UUID,
+    db: Session, user: User, account_id: UUID
 ) -> PlatformProfileSnapshot:
     account = _get_owned_codeforces_account(db, user, account_id)
+    if not account.is_verified:
+        raise ValueError(
+            "Verify ownership of this Codeforces account before syncing."
+        )
     handle = account.platform_username
 
     try:
@@ -48,27 +42,18 @@ def sync_codeforces_profile(
         submission_result = fetch_all_user_submissions(handle)
         submissions = submission_result["submissions"]
         rating_history = fetch_user_rating_history(handle)
-
-        accepted_submissions = [
-            submission
-            for submission in submissions
-            if submission.get("verdict") == "OK"
+        accepted = [
+            item for item in submissions if item.get("verdict") == "OK"
         ]
-
-        solved_problem_ids = set()
-
-        for submission in accepted_submissions:
+        solved_ids = set()
+        for submission in accepted:
             problem = submission.get("problem") or {}
             contest_id = problem.get("contestId")
             problem_index = problem.get("index")
-
             if contest_id is not None and problem_index:
-                solved_problem_ids.add(
-                    f"{contest_id}-{problem_index}"
-                )
+                solved_ids.add(f"{contest_id}-{problem_index}")
 
-        recent_rating_history = rating_history[-100:]
-
+        now = datetime.now(timezone.utc)
         metrics = {
             "handle": handle,
             "first_name": profile.get("firstName"),
@@ -84,22 +69,15 @@ def sync_codeforces_profile(
             "registration_time_seconds": profile.get(
                 "registrationTimeSeconds"
             ),
-            "history_complete": submission_result[
-                "history_complete"
-            ],
+            "history_complete": submission_result["history_complete"],
             "scan_limit": submission_result["scan_limit"],
-            "rating_history": recent_rating_history,
+            "rating_history": rating_history[-100:],
         }
-
-        now = datetime.now(timezone.utc)
-
         snapshot = PlatformProfileSnapshot(
             platform_account_id=account.id,
-            total_solved=len(solved_problem_ids),
-            submissions_scanned=submission_result[
-                "submissions_scanned"
-            ],
-            accepted_submissions=len(accepted_submissions),
+            total_solved=len(solved_ids),
+            submissions_scanned=submission_result["submissions_scanned"],
+            accepted_submissions=len(accepted),
             current_rating=profile.get("rating"),
             max_rating=profile.get("maxRating"),
             current_rank=profile.get("rank"),
@@ -108,43 +86,30 @@ def sync_codeforces_profile(
             metrics=metrics,
             fetched_at=now,
         )
-
-        # Public API data does not prove account ownership.
         if profile.get("userId") is not None:
             account.external_user_id = str(profile["userId"])
-
         if not account.profile_url:
             account.profile_url = (
                 f"https://codeforces.com/profile/{handle}"
             )
-
         account.last_synced_at = now
-
         db.add(snapshot)
         db.commit()
         db.refresh(snapshot)
         return snapshot
-
     except Exception:
         db.rollback()
         raise
 
 
 def get_codeforces_history(
-    db: Session,
-    user: User,
-    account_id: UUID,
-    limit: int = 30,
+    db: Session, user: User, account_id: UUID, limit: int = 30
 ) -> tuple[PlatformAccount, list[PlatformProfileSnapshot]]:
     account = _get_owned_codeforces_account(db, user, account_id)
-
     statement = (
         select(PlatformProfileSnapshot)
-        .where(
-            PlatformProfileSnapshot.platform_account_id == account.id
-        )
+        .where(PlatformProfileSnapshot.platform_account_id == account.id)
         .order_by(PlatformProfileSnapshot.fetched_at.desc())
         .limit(limit)
     )
-
     return account, list(db.scalars(statement).all())
