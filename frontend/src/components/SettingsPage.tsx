@@ -155,7 +155,7 @@ export function SettingsPage() {
       const message =
         typeof response.data?.message === 'string'
           ? response.data.message
-          : 'LeetCode synchronization completed.'
+          : `${account.platform} synchronization completed.`
 
       setSuccess(message)
 
