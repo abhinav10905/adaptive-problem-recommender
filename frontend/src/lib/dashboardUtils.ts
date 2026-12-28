@@ -42,6 +42,10 @@ export const topicColors: Record<string, string> = {
   'Linked Lists': 'bg-emerald-500',
   Trees: 'bg-amber-500',
   'Dynamic Programming': 'bg-pink-500',
+  'Binary Search': 'bg-sky-500',
+  Recursion: 'bg-orange-500',
+  'Stack and Queue': 'bg-indigo-500',
+  Graph: 'bg-teal-500',
 }
 
 export function normalizePlatformAccounts(data: unknown): PlatformAccount[] {
