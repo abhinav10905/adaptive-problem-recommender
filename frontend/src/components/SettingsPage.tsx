@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   ExternalLink,
   RefreshCw,
-  Link2,
   Unplug,
   UserRound,
 } from 'lucide-react'
