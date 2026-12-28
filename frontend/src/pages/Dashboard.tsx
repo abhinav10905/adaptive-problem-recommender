@@ -548,8 +548,7 @@ export function Dashboard() {
     }
   }, [])
 
-  useEffect(() => {
-    async function loadMasteryData() {
+  const loadMasteryData = useCallback(async () => {
       try {
         setMasteryLoading(true)
         setMasteryError('')
@@ -593,10 +592,11 @@ export function Dashboard() {
       } finally {
         setMasteryLoading(false)
       }
-    }
-
-    void loadMasteryData()
   }, [])
+
+  useEffect(() => {
+    void loadMasteryData()
+  }, [loadMasteryData])
 
   useEffect(() => {
     void loadPlatformStats()
@@ -810,7 +810,12 @@ export function Dashboard() {
           ) : activePage === 'CodeNudge' ? (
             <CodeNudge />
           ) : activePage === 'Problems' ? (
-            <ProblemsPage />
+            <ProblemsPage onAttemptRecorded={() => {
+              void loadMasteryData()
+              void loadLearningPath()
+              void loadDailyPlan()
+              void loadRevision()
+            }} />
           ) : activePage === 'Analytics' ? (
             <Analytics />
           ) : activePage === 'Learning Path' ? (
