@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type React from 'react'
 import {
   Settings,
@@ -56,7 +56,7 @@ export function SettingsPage() {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
-  async function loadAccounts() {
+  const loadAccounts = useCallback(async () => {
     try {
       setLoading(true)
       setError('')
@@ -73,11 +73,11 @@ export function SettingsPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
     void loadAccounts()
-  }, [])
+  }, [loadAccounts])
 
   useEffect(() => {
     setProfileUrl(username.trim() ? getProfileUrl(platform, username) : '')
