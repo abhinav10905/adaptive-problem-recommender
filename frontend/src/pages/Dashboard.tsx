@@ -806,7 +806,7 @@ export function Dashboard() {
 
         <div className="mx-auto max-w-[1500px] space-y-7 p-5 md:p-8">
           {activePage === 'Settings' ? (
-            <SettingsPage />
+            <SettingsPage onPreferencesSaved={loadDailyPlan} />
           ) : activePage === 'CodeNudge' ? (
             <CodeNudge />
           ) : activePage === 'Problems' ? (
