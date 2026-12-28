@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   Activity,
   Clock3,
@@ -160,7 +160,7 @@ export default function Analytics() {
   const [error, setError] = useState('')
   const [period, setPeriod] = useState(30)
 
-  async function loadAnalytics(selectedPeriod = period) {
+  const loadAnalytics = useCallback(async (selectedPeriod: number) => {
     try {
       setLoading(true)
       setError('')
@@ -185,11 +185,11 @@ export default function Analytics() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
-    loadAnalytics(period)
-  }, [period])
+    void loadAnalytics(period)
+  }, [period, loadAnalytics])
 
   if (loading && !data) {
     return (
