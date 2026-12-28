@@ -155,6 +155,19 @@ class PlatformAccount(Base):
         nullable=False,
     )
 
+    verification_token_hash: Mapped[str | None] = mapped_column(
+        String(64), nullable=True,
+    )
+    verification_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    verification_attempts: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False,
+    )
+    verification_last_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         default=True,
