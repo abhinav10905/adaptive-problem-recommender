@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { BookOpen, ExternalLink, Filter, Search, RefreshCw, Target, Layers3, Sparkles, CheckCircle2, X } from 'lucide-react'
 import api from '../lib/api'
@@ -49,7 +49,7 @@ export default function ProblemsPage({ onAttemptRecorded }: { onAttemptRecorded:
   const [attemptError, setAttemptError] = useState('')
   const [attemptSuccess, setAttemptSuccess] = useState('')
 
-  async function loadRecommendations() {
+  const loadRecommendations = useCallback(async () => {
     try {
       setLoading(true)
       setError('')
@@ -61,9 +61,9 @@ export default function ProblemsPage({ onAttemptRecorded }: { onAttemptRecorded:
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
-  useEffect(() => { void loadRecommendations() }, [])
+  useEffect(() => { void loadRecommendations() }, [loadRecommendations])
 
   const problems = useMemo(() => {
     const byId = new Map<string, ProblemWithTopics>()
