@@ -21,11 +21,7 @@ def _get_owned_hackerrank_account(
     user: User,
     account_id: UUID,
 ) -> PlatformAccount:
-    account = get_platform_account(
-        db,
-        user,
-        account_id,
-    )
+    account = get_platform_account(db, user, account_id)
 
     if account.platform.lower() != "hackerrank":
         raise ValueError(
@@ -33,9 +29,7 @@ def _get_owned_hackerrank_account(
         )
 
     if not account.is_active:
-        raise ValueError(
-            "This HackerRank account is disconnected."
-        )
+        raise ValueError("This HackerRank account is disconnected.")
 
     return account
 
@@ -45,16 +39,8 @@ def sync_hackerrank_profile(
     user: User,
     account_id: UUID,
 ) -> tuple[PlatformAccount, PlatformProfileSnapshot]:
-    account = _get_owned_hackerrank_account(
-        db,
-        user,
-        account_id,
-    )
-
-    profile = fetch_hackerrank_profile(
-        account.platform_username
-    )
-
+    account = _get_owned_hackerrank_account(db, user, account_id)
+    profile = fetch_hackerrank_profile(account.platform_username)
     now = datetime.now(timezone.utc)
 
     metrics = {
@@ -70,9 +56,7 @@ def sync_hackerrank_profile(
         "short_bio": profile["short_bio"],
         "track_scores": profile["track_scores"],
         "badges": profile["badges"],
-        "contest_participation": profile[
-            "contest_participation"
-        ],
+        "contest_participation": profile["contest_participation"],
         "rating_history": profile["rating_history"],
         "submission_history": profile["submission_history"],
         "recent_challenges": profile["recent_challenges"],
@@ -93,13 +77,11 @@ def sync_hackerrank_profile(
     )
 
     try:
-        account.is_verified = True
+        # Public profile retrieval is not ownership verification.
         account.profile_url = profile["profile_url"]
 
         if profile["hacker_id"] is not None:
-            account.external_user_id = str(
-                profile["hacker_id"]
-            )
+            account.external_user_id = str(profile["hacker_id"])
 
         account.last_synced_at = now
 
@@ -120,24 +102,15 @@ def get_hackerrank_history(
     account_id: UUID,
     limit: int = 30,
 ) -> tuple[PlatformAccount, list[PlatformProfileSnapshot]]:
-    account = _get_owned_hackerrank_account(
-        db,
-        user,
-        account_id,
-    )
+    account = _get_owned_hackerrank_account(db, user, account_id)
 
     statement = (
         select(PlatformProfileSnapshot)
         .where(
-            PlatformProfileSnapshot.platform_account_id
-            == account.id
+            PlatformProfileSnapshot.platform_account_id == account.id
         )
-        .order_by(
-            PlatformProfileSnapshot.fetched_at.desc()
-        )
+        .order_by(PlatformProfileSnapshot.fetched_at.desc())
         .limit(limit)
     )
 
-    snapshots = list(db.scalars(statement).all())
-
-    return account, snapshots
+    return account, list(db.scalars(statement).all())

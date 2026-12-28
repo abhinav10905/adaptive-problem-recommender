@@ -7,11 +7,13 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -107,11 +109,11 @@ class PlatformAccount(Base):
     __tablename__ = "platform_accounts"
 
     __table_args__ = (
-        UniqueConstraint(
-            "user_id",
-            "platform",
-            "platform_username",
-            name="uq_user_platform_username",
+        Index(
+            "uq_platform_normalized_username",
+            text("LOWER(TRIM(platform))"),
+            text("LOWER(TRIM(platform_username))"),
+            unique=True,
         ),
     )
 

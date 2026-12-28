@@ -1,8 +1,8 @@
 
-from typing import Literal
-from uuid import UUID
-from urllib.parse import urlsplit
 from datetime import datetime
+from typing import Literal
+from urllib.parse import urlsplit
+from uuid import UUID
 
 from pydantic import (
     BaseModel,
@@ -21,6 +21,8 @@ SupportedPlatform = Literal[
 
 
 class PlatformAccountCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     platform: SupportedPlatform
 
     platform_username: str = Field(
@@ -75,6 +77,8 @@ class PlatformAccountCreate(BaseModel):
 
 
 class PlatformAccountUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     platform_username: str | None = Field(
         default=None,
         min_length=1,

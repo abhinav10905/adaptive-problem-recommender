@@ -45,11 +45,20 @@ def sync_codeforces_account(
             account_id=account_id,
         )
 
-        return CodeforcesSyncResponse(
+        # Read the persisted verification status. Sync does not
+        # change ownership verification.
+        account, _ = get_codeforces_history(
+            db=db,
+            user=current_user,
             account_id=account_id,
+            limit=1,
+        )
+
+        return CodeforcesSyncResponse(
+            account_id=account.id,
             platform="codeforces",
-            platform_username=snapshot.metrics.get("handle", ""),
-            is_verified=True,
+            platform_username=account.platform_username,
+            is_verified=account.is_verified,
             snapshot=CodeforcesSnapshotResponse.model_validate(
                 snapshot
             ),
