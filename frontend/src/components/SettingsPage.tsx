@@ -18,6 +18,7 @@ import {
   formatDate,
 } from '../lib/dashboardUtils'
 import type { PlatformAccount } from '../types'
+import { LearningPreferencesCard } from './LearningPreferencesCard'
 
 const SUPPORTED_PLATFORMS = [
   'leetcode',
@@ -266,6 +267,8 @@ export function SettingsPage() {
           </div>
         </div>
       </section>
+
+      <LearningPreferencesCard />
 
       {error && (
         <div className="flex items-start justify-between gap-3 rounded-xl border border-red-500/20 bg-red-500/5 px-4 py-3 text-sm text-red-300">
