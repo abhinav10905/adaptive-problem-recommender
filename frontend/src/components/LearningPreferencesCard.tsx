@@ -10,7 +10,7 @@ interface UserPreferences {
 
 const LANGUAGES = ['Python', 'C++', 'Java', 'JavaScript', 'TypeScript', 'C', 'C#', 'Go', 'Rust', 'Kotlin']
 
-export function LearningPreferencesCard() {
+export function LearningPreferencesCard({ onSaved }: { onSaved?: () => void }) {
   const [dailyGoal, setDailyGoal] = useState('60')
   const [language, setLanguage] = useState('Python')
   const [loading, setLoading] = useState(true)
@@ -61,6 +61,7 @@ export function LearningPreferencesCard() {
       setDailyGoal(String(response.data.daily_goal_minutes))
       setLanguage(response.data.preferred_language)
       setSuccess('Your learning preferences have been saved.')
+      onSaved?.()
     } catch (requestError) {
       console.error('Failed to save learning preferences:', requestError)
       setError('Unable to save your preferences. Please try again.')
