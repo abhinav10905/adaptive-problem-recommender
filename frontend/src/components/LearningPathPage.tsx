@@ -239,19 +239,25 @@ export function LearningPathPage({
                         <div className="flex shrink-0 items-center gap-2">
                           <DifficultyBadge difficulty={problem.difficulty} />
 
-                          <a
-                            href={problem.problem_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(event) => event.stopPropagation()}
-                            className={`flex items-center gap-1 rounded-lg px-3 py-2 text-xs font-semibold ${
-                              problem.is_preview
-                                ? 'bg-slate-700 text-slate-300 hover:bg-slate-600'
-                                : 'bg-violet-600 text-white hover:bg-violet-500'
-                            }`}
-                          >
-                            Open <ExternalLink size={13} />
-                          </a>
+                          {problem.is_preview ? (
+                            <span className="rounded-lg bg-slate-700 px-3 py-2 text-xs font-medium text-slate-400">
+                              Locked preview
+                            </span>
+                          ) : problem.problem_url ? (
+                            <a
+                              href={problem.problem_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(event) => event.stopPropagation()}
+                              className="flex items-center gap-1 rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-500"
+                            >
+                              Open <ExternalLink size={13} />
+                            </a>
+                          ) : (
+                            <span className="rounded-lg bg-slate-800 px-3 py-2 text-xs text-slate-500">
+                              Link unavailable
+                            </span>
+                          )}
                         </div>
                       </div>
                     ))}
