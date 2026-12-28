@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { BookOpen, ExternalLink, Filter, Search, RefreshCw, Target, Layers3, Sparkles } from 'lucide-react'
+import type { FormEvent } from 'react'
+import { BookOpen, ExternalLink, Filter, Search, RefreshCw, Target, Layers3, Sparkles, CheckCircle2, X } from 'lucide-react'
 import api from '../lib/api'
 import { DifficultyBadge } from '../components/DifficultyBadge'
 
@@ -39,6 +40,14 @@ export default function ProblemsPage() {
   const [topicFilter, setTopicFilter] = useState('all')
   const [difficultyFilter, setDifficultyFilter] = useState('all')
   const [platformFilter, setPlatformFilter] = useState('all')
+  const [selectedProblem, setSelectedProblem] = useState<ProblemWithTopics | null>(null)
+  const [isSolved, setIsSolved] = useState(true)
+  const [attemptCount, setAttemptCount] = useState('1')
+  const [timeTaken, setTimeTaken] = useState('')
+  const [attemptNotes, setAttemptNotes] = useState('')
+  const [savingAttempt, setSavingAttempt] = useState(false)
+  const [attemptError, setAttemptError] = useState('')
+  const [attemptSuccess, setAttemptSuccess] = useState('')
 
   async function loadRecommendations() {
     try {
@@ -88,6 +97,45 @@ export default function ProblemsPage() {
   const topicsWithProblems = recommendations.filter((topic) => topic.problems.length > 0).length
   const topicOptions = [...new Set(recommendations.map((topic) => topic.topic_name))].sort()
   const platformOptions = [...new Set(problems.map((problem) => problem.platform.toLowerCase()))].sort()
+
+  async function handleLogAttempt(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!selectedProblem) return
+
+    const count = Number(attemptCount)
+    const minutes = timeTaken.trim() ? Number(timeTaken) : undefined
+    if (!Number.isInteger(count) || count < 1) {
+      setAttemptError('Attempts needed must be a whole number of at least 1.')
+      return
+    }
+    if (minutes !== undefined && (!Number.isInteger(minutes) || minutes < 1)) {
+      setAttemptError('Time taken must be a whole number of at least 1 minute, or left blank.')
+      return
+    }
+
+    try {
+      setSavingAttempt(true)
+      setAttemptError('')
+      await api.post('/topic-mastery/attempts', {
+        problem_id: selectedProblem.id,
+        is_solved: isSolved,
+        attempts_count: count,
+        ...(minutes === undefined ? {} : { time_taken_minutes: minutes }),
+        ...(attemptNotes.trim() ? { notes: attemptNotes.trim() } : {}),
+      })
+      setAttemptSuccess(`Attempt for "${selectedProblem.title}" was recorded. Your topic mastery and analytics have been updated.`)
+      setSelectedProblem(null)
+      setAttemptCount('1')
+      setTimeTaken('')
+      setAttemptNotes('')
+      await loadRecommendations()
+    } catch (requestError) {
+      console.error('Failed to record problem attempt:', requestError)
+      setAttemptError('Unable to record this attempt. Please try again.')
+    } finally {
+      setSavingAttempt(false)
+    }
+  }
 
   function clearFilters() {
     setSearch('')
@@ -139,6 +187,56 @@ export default function ProblemsPage() {
         {(search || topicFilter !== 'all' || difficultyFilter !== 'all' || platformFilter !== 'all') && <button onClick={clearFilters} className="mt-3 text-xs font-semibold text-violet-300 hover:text-violet-200">Clear filters</button>}
       </section>
 
+      {attemptSuccess && (
+        <div role="status" className="flex items-start justify-between gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-4 py-3 text-sm text-emerald-300">
+          <p className="flex items-start gap-2"><CheckCircle2 size={17} className="mt-0.5 shrink-0" />{attemptSuccess}</p>
+          <button onClick={() => setAttemptSuccess('')} aria-label="Dismiss success message"><X size={16} /></button>
+        </div>
+      )}
+
+      {selectedProblem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="presentation">
+          <section role="dialog" aria-modal="true" aria-labelledby="log-attempt-title" className="w-full max-w-lg rounded-2xl border border-slate-700 bg-[#111c2e] p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-medium text-violet-300">Practice record</p>
+                <h3 id="log-attempt-title" className="mt-1 text-lg font-semibold">Log problem attempt</h3>
+                <p className="mt-1 text-sm text-slate-400">{selectedProblem.title}</p>
+              </div>
+              <button onClick={() => { setSelectedProblem(null); setAttemptError('') }} aria-label="Close dialog" className="rounded-lg p-2 text-slate-400 hover:bg-slate-800"><X size={18} /></button>
+            </div>
+            <form onSubmit={(event) => void handleLogAttempt(event)} className="mt-5 space-y-4">
+              <fieldset>
+                <legend className="mb-2 text-sm font-medium text-slate-300">Result</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => setIsSolved(true)} className={`rounded-xl border px-3 py-3 text-sm font-medium ${isSolved ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300' : 'border-slate-700 text-slate-400 hover:bg-slate-800'}`}>Solved</button>
+                  <button type="button" onClick={() => setIsSolved(false)} className={`rounded-xl border px-3 py-3 text-sm font-medium ${!isSolved ? 'border-amber-500/50 bg-amber-500/10 text-amber-300' : 'border-slate-700 text-slate-400 hover:bg-slate-800'}`}>Not solved</button>
+                </div>
+              </fieldset>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-sm font-medium text-slate-300">Attempts needed
+                  <input type="number" min={1} max={1000} step={1} required value={attemptCount} onChange={(event) => setAttemptCount(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-700 bg-[#0b1120] px-3 py-3 text-sm text-slate-200 outline-none focus:border-violet-500" />
+                </label>
+                <label className="block text-sm font-medium text-slate-300">Time taken (minutes)
+                  <input type="number" min={1} max={1440} step={1} value={timeTaken} onChange={(event) => setTimeTaken(event.target.value)} placeholder="Optional" className="mt-2 w-full rounded-xl border border-slate-700 bg-[#0b1120] px-3 py-3 text-sm text-slate-200 outline-none placeholder:text-slate-600 focus:border-violet-500" />
+                </label>
+              </div>
+              <label className="block text-sm font-medium text-slate-300">Notes (optional)
+                <textarea rows={3} maxLength={2000} value={attemptNotes} onChange={(event) => setAttemptNotes(event.target.value)} placeholder="What did you learn? What was difficult?" className="mt-2 w-full resize-y rounded-xl border border-slate-700 bg-[#0b1120] px-3 py-3 text-sm text-slate-200 outline-none placeholder:text-slate-600 focus:border-violet-500" />
+              </label>
+              {attemptError && <p role="alert" className="rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-sm text-red-300">{attemptError}</p>}
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => { setSelectedProblem(null); setAttemptError('') }} disabled={savingAttempt} className="rounded-xl border border-slate-700 px-4 py-2.5 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-50">Cancel</button>
+                <button type="submit" disabled={savingAttempt} className="flex items-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50">
+                  {savingAttempt ? <RefreshCw size={15} className="animate-spin" /> : <CheckCircle2 size={15} />}
+                  {savingAttempt ? 'Saving...' : 'Save attempt'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
       {loading ? (
         <div className="rounded-2xl border border-slate-800 bg-[#111c2e] p-10 text-center"><RefreshCw size={27} className="mx-auto animate-spin text-violet-400" /><p className="mt-3 text-sm text-slate-400">Finding problems for your current skill level...</p></div>
       ) : error ? (
@@ -160,6 +258,9 @@ export default function ProblemsPage() {
                   <p className="mt-3 text-xs leading-5 text-slate-500">{problem.recommendation_reasons[0]}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2"><DifficultyBadge difficulty={problem.difficulty} />
+                  <button onClick={() => { setSelectedProblem(problem); setAttemptError(''); setAttemptSuccess('') }} className="flex items-center gap-1 rounded-lg border border-slate-700 px-3 py-2.5 text-xs font-semibold text-slate-300 transition hover:bg-slate-800">
+                    <CheckCircle2 size={13} /> Log attempt
+                  </button>
                   {problem.problem_url ? <a href={problem.problem_url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 rounded-lg bg-violet-600 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-violet-500">Solve <ExternalLink size={13} /></a> : <span className="rounded-lg bg-slate-800 px-3 py-2.5 text-xs text-slate-400">Link unavailable</span>}
                 </div>
               </div>
