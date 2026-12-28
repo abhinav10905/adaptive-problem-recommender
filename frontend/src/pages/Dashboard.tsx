@@ -4,8 +4,6 @@ import {
   Code2,
   Brain,
   Settings,
-  Search,
-  Bell,
   Flame,
   Target,
   Trophy,
@@ -799,19 +797,6 @@ export function Dashboard() {
           </div>
 
           <div className="flex items-center gap-3">
-            <button
-              className="hidden rounded-xl border border-slate-700 p-2.5 text-slate-400 hover:bg-slate-800 sm:block"
-              aria-label="Search"
-            >
-              <Search size={18} />
-            </button>
-            <button
-              className="relative rounded-xl border border-slate-700 p-2.5 text-slate-400 hover:bg-slate-800"
-              aria-label="Notifications"
-            >
-              <Bell size={18} />
-              <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-violet-500" />
-            </button>
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-violet-600 font-semibold">
               {initials}
             </div>
