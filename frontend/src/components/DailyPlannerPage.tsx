@@ -186,14 +186,20 @@ export function DailyPlannerPage({
                       {problem.estimated_time_minutes} min
                     </span>
 
-                    <a
-                      href={problem.problem_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-1 rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-500"
-                    >
-                      Solve <ExternalLink size={13} />
-                    </a>
+                    {problem.problem_url ? (
+                      <a
+                        href={problem.problem_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1 rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-500"
+                      >
+                        Solve <ExternalLink size={13} />
+                      </a>
+                    ) : (
+                      <span className="rounded-lg bg-slate-800 px-3 py-2 text-xs text-slate-400">
+                        Link unavailable
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
