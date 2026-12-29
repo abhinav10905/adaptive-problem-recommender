@@ -154,10 +154,8 @@ export function SettingsPage({ onPreferencesSaved }: { onPreferencesSaved?: () =
   async function handleSync(account: PlatformAccount) {
     const selectedPlatform = account.platform.toLowerCase()
 
-    if (!['leetcode', 'codeforces'].includes(selectedPlatform)) {
-      setError(
-        'Public synchronization is not currently available for this platform.',
-      )
+    if (!['leetcode', 'codeforces', 'codechef', 'hackerrank'].includes(selectedPlatform)) {
+      setError('This platform is not supported by the current synchronization service.')
       return
     }
 
@@ -339,7 +337,7 @@ export function SettingsPage({ onPreferencesSaved }: { onPreferencesSaved?: () =
               }
               const isSyncing = syncingAccountId === account.id
               const isDisconnecting = disconnectingAccountId === account.id
-              const canSync = ['leetcode', 'codeforces'].includes(
+              const canSync = ['leetcode', 'codeforces', 'codechef', 'hackerrank'].includes(
                 account.platform.toLowerCase(),
               )
 
