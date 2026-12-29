@@ -22,6 +22,7 @@ import { useAuth } from '../context/AuthContext'
 import Analytics from './Analytics'
 import ProblemsPage from './Problems'
 import CodeNudge from './CodeNudge'
+import AIAgentPage from './AIAgent'
 import { DashboardInsights } from '../components/DashboardInsights'
 import { SettingsPage } from '../components/SettingsPage'
 import { LearningPathPage } from '../components/LearningPathPage'
@@ -807,6 +808,8 @@ export function Dashboard() {
         <div className="mx-auto max-w-[1500px] space-y-7 p-5 md:p-8">
           {activePage === 'Settings' ? (
             <SettingsPage onPreferencesSaved={loadDailyPlan} />
+          ) : activePage === 'AI Agent' ? (
+            <AIAgentPage />
           ) : activePage === 'CodeNudge' ? (
             <CodeNudge />
           ) : activePage === 'Problems' ? (
