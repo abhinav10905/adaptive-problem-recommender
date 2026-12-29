@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from recommender.database.models import (
@@ -166,11 +166,11 @@ def _platform_overview(db: Session, user_id: UUID) -> list[dict[str, Any]]:
 def _attempt_training_rows(
     db: Session, user_id: UUID
 ) -> tuple[list[list[float]], list[int], list[dict[str, Any]]]:
-    """Build labels from APR attempts plus verified Codeforces submission outcomes.
+    """Build labels from APR attempts and safely mapped external outcomes.
 
-    Codeforces rows are included only when their problem maps to an existing
-    catalogue entry. Accepted submissions are positive labels even for a
-    partial scan. Negative labels require an explicitly complete history scan.
+    Codeforces negatives require an explicitly complete history scan. LeetCode
+    contributes only recent accepted positives. Both sources must map to a
+    known catalogue problem; incomplete or absent records are never negatives.
     """
     attempts = db.execute(
         select(ProblemAttempt, CodingProblem)
@@ -366,10 +366,15 @@ def _attempt_training_rows(
         if not recent_slugs:
             continue
 
+        slug_conditions = [
+            CodingProblem.problem_url.ilike(f"%/problems/{slug}/%")
+            for slug in recent_slugs
+        ]
         catalogue = db.scalars(
             select(CodingProblem).where(
                 func.lower(CodingProblem.platform) == "leetcode",
                 CodingProblem.problem_url.is_not(None),
+                or_(*slug_conditions),
             )
         ).all()
         problems_by_slug = {
