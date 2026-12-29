@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from recommender.database.models import (
+    AIPersonalModel,
     CodingProblem,
     PlatformAccount,
     PlatformStatistic,
@@ -24,6 +25,12 @@ from recommender.database.models import (
     TopicMastery,
 )
 from recommender.database.platform_profile_models import PlatformProfileSnapshot
+from recommender.ai_agent.model_artifact import (
+    FEATURE_SCHEMA_VERSION,
+    PortableRandomForest,
+    serialize_forest,
+    training_fingerprint,
+)
 
 PLATFORMS = ("leetcode", "codeforces", "codechef", "hackerrank")
 DIFFICULTY_VALUE = {"easy": 1.0, "medium": 2.0, "hard": 3.0}
@@ -218,27 +225,29 @@ def _attempt_training_rows(
 
 
 def _train_model(
-    features: list[list[float]], labels: list[int]
+    features: list[list[float]],
+    labels: list[int],
+    db: Session | None = None,
+    user_id: UUID | None = None,
 ) -> dict[str, Any]:
-    """Train and evaluate a user-specific classifier when data permits."""
+    """Train, evaluate and optionally persist a user's JSON model artifact."""
     counts = Counter(labels)
+    fingerprint = training_fingerprint(features, labels)
     result: dict[str, Any] = {
         "status": "insufficient_data",
         "algorithm": "RandomForestClassifier",
         "training_records": len(labels),
-        "class_counts": {"not_solved": counts.get(0, 0), "solved": counts.get(1, 0)},
+        "class_counts": {
+            "not_solved": counts.get(0, 0),
+            "solved": counts.get(1, 0),
+        },
         "model_persisted": False,
         "note": (
-            "Training data is retained in the user's APR attempt records. "
-            "The model is fitted on demand per request because this deployment "
-            "may use ephemeral application filesystems."
+            "The model requires at least 20 genuine outcome records and at "
+            "least 5 examples of each class. No synthetic labels are created."
         ),
     }
     if len(labels) < 20 or min(counts.get(0, 0), counts.get(1, 0)) < 5:
-        result["note"] = (
-            "At least 20 attempt records and at least 5 examples of each outcome "
-            "are required before fitting a user-specific model. No synthetic labels are created."
-        )
         return result
 
     try:
@@ -262,27 +271,97 @@ def _train_model(
         )
         evaluator.fit(x_train, y_train)
         predicted = evaluator.predict(x_test)
-        model = RandomForestClassifier(
+
+        fitted = RandomForestClassifier(
             n_estimators=160,
             max_depth=6,
             min_samples_leaf=2,
             class_weight="balanced",
             random_state=42,
         )
-        model.fit(features, labels)
+        fitted.fit(features, labels)
+        artifact = serialize_forest(fitted)
+        portable_model = PortableRandomForest(artifact)
+
+        metrics = {
+            "balanced_accuracy": round(
+                float(balanced_accuracy_score(y_test, predicted)), 4
+            ),
+            "f1_score": round(
+                float(f1_score(y_test, predicted, zero_division=0)), 4
+            ),
+            "evaluation_records": len(y_test),
+            "class_counts": {
+                "not_solved": counts.get(0, 0),
+                "solved": counts.get(1, 0),
+            },
+        }
+        persisted = False
+        persistence_note = ""
+        if db is not None and user_id is not None:
+            try:
+                stored = db.scalar(
+                    select(AIPersonalModel).where(
+                        AIPersonalModel.user_id == user_id
+                    )
+                )
+                if stored is None:
+                    stored = AIPersonalModel(
+                        user_id=user_id,
+                        algorithm="RandomForestClassifier",
+                        artifact_version=1,
+                        feature_schema_version=FEATURE_SCHEMA_VERSION,
+                        training_fingerprint=fingerprint,
+                        training_records=len(labels),
+                        artifact=artifact,
+                        metrics=metrics,
+                    )
+                    db.add(stored)
+                else:
+                    stored.algorithm = "RandomForestClassifier"
+                    stored.artifact_version = 1
+                    stored.feature_schema_version = FEATURE_SCHEMA_VERSION
+                    stored.training_fingerprint = fingerprint
+                    stored.training_records = len(labels)
+                    stored.artifact = artifact
+                    stored.metrics = metrics
+                    stored.trained_at = datetime.now(timezone.utc)
+                db.commit()
+                persisted = True
+            except Exception as persist_error:
+                db.rollback()
+                persistence_note = (
+                    " Model inference is available for this request, but "
+                    f"database persistence failed ({type(persist_error).__name__})."
+                )
+
         result.update({
             "status": "trained_on_demand",
             "evaluation_records": len(y_test),
-            "balanced_accuracy": round(float(balanced_accuracy_score(y_test, predicted)), 4),
-            "f1_score": round(float(f1_score(y_test, predicted, zero_division=0)), 4),
-            "model_persisted": False,
-            "_model": model,
+            "balanced_accuracy": metrics["balanced_accuracy"],
+            "f1_score": metrics["f1_score"],
+            "model_persisted": persisted,
+            "model_version": 1,
+            "training_fingerprint": fingerprint,
+            "note": (
+                "The model was trained from this user's APR attempt outcomes "
+                "and stored as a versioned JSON tree artifact in the database."
+                if persisted
+                else "The model was fitted in memory. " + (
+                    persistence_note or
+                    "A database session was not supplied, so the artifact was not saved."
+                )
+            ),
+            "_model": portable_model,
         })
         return result
     except Exception as exc:
         result["status"] = "training_unavailable"
-        result["note"] = f"Model training could not be completed: {type(exc).__name__}: {exc}"
+        result["note"] = (
+            f"Model training could not be completed: {type(exc).__name__}: {exc}"
+        )
         return result
+
 
 
 def _topic_analysis(db: Session, user_id: UUID) -> list[dict[str, Any]]:
@@ -314,12 +393,12 @@ def analyze_user(
     platforms = _platform_overview(db, user_id)
     features, labels, attempt_details = _attempt_training_rows(db, user_id)
     topics = _topic_analysis(db, user_id)
-    model_report = _train_model(features, labels) if train else {
+    model_report = _train_model(features, labels, db, user_id) if train else {
         "status": "not_requested",
         "algorithm": "RandomForestClassifier",
         "training_records": len(labels),
-        "model_persisted": False,
-        "note": "Call POST /ai-agent/train to evaluate and fit a model from this user's real APR attempt history.",
+        "model_persisted": db.scalar(select(AIPersonalModel).where(AIPersonalModel.user_id == user_id)) is not None,
+        "note": "Call POST /ai-agent/train to evaluate and persist a versioned model artifact from this user's real APR attempt history.",
     }
 
     difficulty_counts = Counter(
@@ -401,18 +480,38 @@ def analyze_user(
 def build_user_difficulty_model(
     db: Session, user_id: UUID
 ) -> dict[str, Any] | None:
-    """Fit one model per request and prepare typical learner features."""
+    """Load a matching persisted model or train and persist a fresh one."""
     features, labels, details = _attempt_training_rows(db, user_id)
-    report = _train_model(features, labels)
-    model = report.get("_model")
-    if report.get("status") != "trained_on_demand" or model is None:
-        return None
+    fingerprint = training_fingerprint(features, labels)
+    stored = db.scalar(
+        select(AIPersonalModel).where(AIPersonalModel.user_id == user_id)
+    )
+
+    model = None
+    if (
+        stored is not None
+        and stored.artifact_version == 1
+        and stored.feature_schema_version == FEATURE_SCHEMA_VERSION
+        and stored.training_fingerprint == fingerprint
+    ):
+        try:
+            model = PortableRandomForest(stored.artifact)
+        except (KeyError, TypeError, ValueError):
+            model = None
+
+    if model is None:
+        report = _train_model(features, labels, db, user_id)
+        model = report.get("_model")
+        if report.get("status") != "trained_on_demand" or model is None:
+            return None
 
     platform_counts = Counter(
         PLATFORM_VALUE.get(item.get("platform", ""), 0.0)
         for item in details
     )
-    typical_platform = platform_counts.most_common(1)[0][0] if platform_counts else 0.0
+    typical_platform = (
+        platform_counts.most_common(1)[0][0] if platform_counts else 0.0
+    )
     average_topic_count = (
         sum(len(item.get("topic_names", [])) for item in details) / len(details)
         if details else 1.0
@@ -431,6 +530,7 @@ def build_user_difficulty_model(
         "average_attempts": average_attempts,
         "average_time": average_time,
     }
+
 
 
 def predict_topic_difficulty(
