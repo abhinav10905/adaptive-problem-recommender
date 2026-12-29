@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from recommender.database.models import (
@@ -155,6 +155,12 @@ def _platform_overview(db: Session, user_id: UUID) -> list[dict[str, Any]]:
 def _attempt_training_rows(
     db: Session, user_id: UUID
 ) -> tuple[list[list[float]], list[int], list[dict[str, Any]]]:
+    """Build labels from APR attempts plus verified Codeforces submission outcomes.
+
+    Codeforces rows are included only when their problem maps to an existing
+    catalogue entry. Accepted submissions are positive labels even for a
+    partial scan. Negative labels require an explicitly complete history scan.
+    """
     attempts = db.execute(
         select(ProblemAttempt, CodingProblem)
         .join(CodingProblem, CodingProblem.id == ProblemAttempt.problem_id)
@@ -192,8 +198,16 @@ def _attempt_training_rows(
     features: list[list[float]] = []
     labels: list[int] = []
     detail: list[dict[str, Any]] = []
+    apr_problem_keys: set[tuple[str, str]] = set()
 
-    for attempt, problem in attempts:
+    def append_row(
+        problem: CodingProblem,
+        *,
+        label: int,
+        attempts_count: int,
+        time_taken: float,
+        source: str,
+    ) -> None:
         topic_names = topics_by_problem.get(problem.id, [])
         topic_scores = [
             mastery_by_name[name]
@@ -204,22 +218,97 @@ def _attempt_training_rows(
             sum(topic_scores) / len(topic_scores)
             if topic_scores else 0.0
         )
-        platform = (problem.platform or "").lower()
+        platform = (problem.platform or "").strip().lower()
         features.append([
             DIFFICULTY_VALUE.get((problem.difficulty or "").lower(), 0.0),
             avg_mastery,
             float(len(topic_names)),
-            float(attempt.attempts_count or 1),
-            float(attempt.time_taken_minutes or 0),
+            float(max(1, attempts_count)),
+            float(max(0.0, time_taken)),
             PLATFORM_VALUE.get(platform, 0.0),
         ])
-        labels.append(1 if attempt.is_solved else 0)
+        labels.append(int(label))
         detail.append({
             "platform": platform,
             "difficulty": problem.difficulty,
             "topic_names": list(topic_names),
-            "is_solved": bool(attempt.is_solved),
+            "is_solved": bool(label),
+            "source": source,
+            "external_problem_id": problem.external_problem_id,
         })
+
+    for attempt, problem in attempts:
+        platform = (problem.platform or "").strip().lower()
+        apr_problem_keys.add((platform, problem.external_problem_id))
+        append_row(
+            problem,
+            label=1 if attempt.is_solved else 0,
+            attempts_count=attempt.attempts_count or 1,
+            time_taken=float(attempt.time_taken_minutes or 0),
+            source="apr_attempt",
+        )
+
+    # Use the latest snapshot per authenticated Codeforces account only.
+    accounts = db.scalars(
+        select(PlatformAccount).where(
+            PlatformAccount.user_id == user_id,
+            func.lower(PlatformAccount.platform) == "codeforces",
+        )
+    ).all()
+
+    for account in accounts:
+        snapshot = _latest_profile_snapshot(db, account.id)
+        if snapshot is None:
+            continue
+        metrics = snapshot.metrics or {}
+        outcomes = metrics.get("per_problem_outcomes") or []
+        if not isinstance(outcomes, list):
+            continue
+
+        valid_outcomes = [
+            item for item in outcomes
+            if isinstance(item, dict)
+            and item.get("external_problem_id")
+            and item.get("status") in {"solved", "attempted_not_solved"}
+        ]
+        external_ids = {
+            str(item["external_problem_id"]) for item in valid_outcomes
+        }
+        if not external_ids:
+            continue
+
+        catalogue_rows = db.scalars(
+            select(CodingProblem).where(
+                func.lower(CodingProblem.platform) == "codeforces",
+                CodingProblem.external_problem_id.in_(external_ids),
+            )
+        ).all()
+        problems_by_external_id = {
+            problem.external_problem_id: problem
+            for problem in catalogue_rows
+        }
+
+        for outcome in valid_outcomes:
+            external_id = str(outcome["external_problem_id"])
+            problem = problems_by_external_id.get(external_id)
+            if problem is None:
+                continue
+            if ("codeforces", external_id) in apr_problem_keys:
+                continue
+
+            # "attempted_not_solved" is written only by a complete scan.
+            # Recheck that invariant before accepting the negative label.
+            status = outcome.get("status")
+            if status == "attempted_not_solved" and metrics.get("history_complete") is not True:
+                continue
+
+            append_row(
+                problem,
+                label=1 if status == "solved" else 0,
+                attempts_count=int(outcome.get("submission_count") or 1),
+                time_taken=0.0,
+                source="codeforces_submission_history",
+            )
 
     return features, labels, detail
 
