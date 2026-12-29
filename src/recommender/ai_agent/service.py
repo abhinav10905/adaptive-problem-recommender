@@ -371,17 +371,10 @@ def analyze_user(
 
 
 
-def recommend_difficulty_for_topic(
-    db: Session,
-    user_id: UUID,
-    topic_name: str,
-    mastery_score: float,
-) -> tuple[str, str] | None:
-    """Use a freshly fitted per-user model to select a target challenge level.
-
-    Returns None when the user's data is too sparse; callers should then retain
-    the existing deterministic difficulty policy.
-    """
+def build_user_difficulty_model(
+    db: Session, user_id: UUID
+) -> dict[str, Any] | None:
+    """Fit one model per request and prepare typical learner features."""
     features, labels, details = _attempt_training_rows(db, user_id)
     report = _train_model(features, labels)
     model = report.get("_model")
@@ -404,6 +397,24 @@ def recommend_difficulty_for_topic(
     timed = [float(value[4]) for value in features if value[4] > 0]
     average_time = sum(timed) / len(timed) if timed else 0.0
 
+    return {
+        "model": model,
+        "typical_platform": typical_platform,
+        "average_topic_count": average_topic_count,
+        "average_attempts": average_attempts,
+        "average_time": average_time,
+    }
+
+
+def predict_topic_difficulty(
+    model_bundle: dict[str, Any] | None,
+    mastery_score: float,
+) -> tuple[str, str] | None:
+    """Choose a difficulty whose estimated success probability is near 68%."""
+    if not model_bundle:
+        return None
+
+    model = model_bundle["model"]
     class_positions = {
         int(label): index for index, label in enumerate(model.classes_)
     }
@@ -416,10 +427,10 @@ def recommend_difficulty_for_topic(
         candidate = [[
             numeric,
             float(mastery_score),
-            float(average_topic_count),
-            float(average_attempts),
-            float(average_time),
-            float(typical_platform),
+            float(model_bundle["average_topic_count"]),
+            float(model_bundle["average_attempts"]),
+            float(model_bundle["average_time"]),
+            float(model_bundle["typical_platform"]),
         ]]
         probability = float(model.predict_proba(candidate)[0][solved_position])
         probabilities.append((probability, difficulty.title()))
@@ -434,6 +445,20 @@ def recommend_difficulty_for_topic(
             f"Personal model estimates a {probability:.0%} success probability "
             f"for this difficulty based on your recorded APR outcomes."
         ),
+    )
+
+
+def recommend_difficulty_for_topic(
+    db: Session,
+    user_id: UUID,
+    topic_name: str,
+    mastery_score: float,
+) -> tuple[str, str] | None:
+    """Convenience wrapper for callers that need a single topic prediction."""
+    del topic_name  # Topic-specific mastery is supplied by the caller.
+    return predict_topic_difficulty(
+        build_user_difficulty_model(db, user_id),
+        mastery_score,
     )
 
 
