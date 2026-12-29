@@ -370,6 +370,73 @@ def analyze_user(
     }
 
 
+
+def recommend_difficulty_for_topic(
+    db: Session,
+    user_id: UUID,
+    topic_name: str,
+    mastery_score: float,
+) -> tuple[str, str] | None:
+    """Use a freshly fitted per-user model to select a target challenge level.
+
+    Returns None when the user's data is too sparse; callers should then retain
+    the existing deterministic difficulty policy.
+    """
+    features, labels, details = _attempt_training_rows(db, user_id)
+    report = _train_model(features, labels)
+    model = report.get("_model")
+    if report.get("status") != "trained_on_demand" or model is None:
+        return None
+
+    platform_counts = Counter(
+        PLATFORM_VALUE.get(item.get("platform", ""), 0.0)
+        for item in details
+    )
+    typical_platform = platform_counts.most_common(1)[0][0] if platform_counts else 0.0
+    average_topic_count = (
+        sum(len(item.get("topic_names", [])) for item in details) / len(details)
+        if details else 1.0
+    )
+    average_attempts = (
+        sum(float(value[3]) for value in features) / len(features)
+        if features else 1.0
+    )
+    timed = [float(value[4]) for value in features if value[4] > 0]
+    average_time = sum(timed) / len(timed) if timed else 0.0
+
+    class_positions = {
+        int(label): index for index, label in enumerate(model.classes_)
+    }
+    solved_position = class_positions.get(1)
+    if solved_position is None:
+        return None
+
+    probabilities: list[tuple[float, str]] = []
+    for difficulty, numeric in DIFFICULTY_VALUE.items():
+        candidate = [[
+            numeric,
+            float(mastery_score),
+            float(average_topic_count),
+            float(average_attempts),
+            float(average_time),
+            float(typical_platform),
+        ]]
+        probability = float(model.predict_proba(candidate)[0][solved_position])
+        probabilities.append((probability, difficulty.title()))
+
+    probability, selected = min(
+        probabilities,
+        key=lambda item: abs(item[0] - 0.68),
+    )
+    return (
+        selected,
+        (
+            f"Personal model estimates a {probability:.0%} success probability "
+            f"for this difficulty based on your recorded APR outcomes."
+        ),
+    )
+
+
 def train_user_model(db: Session, user_id: UUID) -> dict[str, Any]:
     analysis = analyze_user(db, user_id, train=True)
     return {
