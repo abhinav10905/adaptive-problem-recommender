@@ -487,15 +487,23 @@ def analyze_user(
         "algorithm": "RandomForestClassifier",
         "training_records": len(labels),
         "model_persisted": db.scalar(select(AIPersonalModel).where(AIPersonalModel.user_id == user_id)) is not None,
-        "note": "Call POST /ai-agent/train to evaluate and persist a versioned model artifact from this user's real APR attempt history.",
+        "note": "Call POST /ai-agent/train to evaluate and persist a versioned artifact from APR attempts and eligible external per-problem outcomes.",
     }
 
+    apr_details = [
+        item for item in attempt_details
+        if item.get("source") == "apr_attempt"
+    ]
+    apr_labels = [
+        int(item["is_solved"]) for item in apr_details
+    ]
     difficulty_counts = Counter(
         (item.get("difficulty") or "Unknown").title()
-        for item in attempt_details
+        for item in apr_details
     )
-    solved_count = sum(labels)
-    attempted_count = len(labels)
+    solved_count = sum(apr_labels)
+    attempted_count = len(apr_labels)
+    external_training_records = len(attempt_details) - attempted_count
     platform_coverage = {
         "connected_accounts": len(platforms),
         "synced_accounts": sum(1 for item in platforms if item["snapshot_at"]),
@@ -556,6 +564,16 @@ def analyze_user(
             "not_solved_outcomes": attempted_count - solved_count,
             "accuracy_percentage": accuracy,
             "difficulty_distribution": dict(difficulty_counts),
+        },
+        "model_training_data": {
+            "total_records": len(labels),
+            "apr_attempt_records": attempted_count,
+            "external_problem_records": external_training_records,
+            "external_sources": sorted({
+                item.get("source")
+                for item in attempt_details
+                if item.get("source") != "apr_attempt"
+            }),
         },
         "topic_mastery": topics,
         "priority_topics": weaknesses,
@@ -682,7 +700,7 @@ def train_user_model(db: Session, user_id: UUID) -> dict[str, Any]:
     analysis = analyze_user(db, user_id, train=True)
     return {
         "message": (
-            "The per-user model was fitted from available APR attempt records."
+            "The per-user model was fitted from APR attempts and eligible external per-problem outcomes."
             if analysis["model"]["status"] == "trained_on_demand"
             else "The model was not fitted; see the training status and data requirements."
         ),
