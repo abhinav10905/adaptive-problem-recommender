@@ -613,7 +613,7 @@ class AIPersonalModel(Base):
     )
 
     metrics: Mapped[dict] = mapped_column(
-        __import__("sqlalchemy").JSON,
+        JSON,
         nullable=False,
         default=dict,
     )
