@@ -25,6 +25,18 @@ query getUserProfile($username: String!) {
 }
 """
 
+RECENT_ACCEPTED_QUERY = """
+query recentAcSubmissions($username: String!, $limit: Int!) {
+    recentAcSubmissionList(username: $username, limit: $limit) {
+        id
+        title
+        titleSlug
+        timestamp
+    }
+}
+"""
+
+
 PROBLEMSET_QUERY = """
 query problemsetQuestionList(
     $categorySlug: String, $limit: Int, $skip: Int,
@@ -187,3 +199,57 @@ def fetch_problems(page_size: int = 100) -> list[dict]:
         problems.extend(batch)
         skip += len(batch)
     return problems
+
+
+
+def fetch_recent_accepted_submissions(
+    username: str,
+    limit: int = 20,
+) -> list[dict]:
+    """Fetch the public, limited recent accepted-submission window.
+
+    LeetCode's public query does not expose a complete account history here;
+    this function intentionally caps the request at 20 and returns only
+    accepted submissions supplied by the recentAcSubmissionList endpoint.
+    """
+    username = username.strip()
+    if not username:
+        raise ValueError("LeetCode username cannot be empty.")
+    if not 1 <= limit <= 20:
+        raise ValueError("Recent accepted submission limit must be 1..20.")
+
+    data = execute_graphql(
+        RECENT_ACCEPTED_QUERY,
+        {"username": username, "limit": limit},
+    )
+    submissions = data.get("recentAcSubmissionList")
+    if submissions is None:
+        raise LeetCodeUserNotFoundError(
+            f"LeetCode user '{username}' was not found."
+        )
+    if not isinstance(submissions, list):
+        raise LeetCodeAPIError(
+            "LeetCode returned an invalid recent accepted-submission list."
+        )
+
+    normalized = []
+    for item in submissions:
+        if not isinstance(item, dict):
+            continue
+        slug = item.get("titleSlug")
+        title = item.get("title")
+        timestamp = item.get("timestamp")
+        if not isinstance(slug, str) or not slug or not isinstance(title, str):
+            continue
+        try:
+            timestamp_value = int(timestamp)
+        except (TypeError, ValueError):
+            timestamp_value = None
+        normalized.append({
+            "submission_id": str(item.get("id")) if item.get("id") is not None else None,
+            "title": title,
+            "title_slug": slug,
+            "timestamp": timestamp_value,
+            "status": "solved",
+        })
+    return normalized
