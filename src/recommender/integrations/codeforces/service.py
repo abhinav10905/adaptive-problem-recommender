@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -27,6 +28,73 @@ def _get_owned_codeforces_account(
     return account
 
 
+def _summarize_problem_outcomes(
+    submissions: list[dict],
+    history_complete: bool,
+) -> list[dict]:
+    """Create conservative per-problem outcomes from the scanned submissions.
+
+    An accepted submission is positive evidence of a solved problem. A problem
+    with submissions but no accepted verdict is only labelled not-solved when
+    the complete submission history was scanned. In a capped scan it remains
+    attempted_unknown because an older accepted submission may be outside the
+    scanned window.
+    """
+    grouped: dict[str, dict] = {}
+
+    for submission in submissions:
+        if not isinstance(submission, dict):
+            continue
+
+        problem = submission.get("problem") or {}
+        contest_id = problem.get("contestId")
+        problem_index = problem.get("index")
+        if contest_id is None or not problem_index:
+            continue
+
+        external_id = f"{contest_id}-{problem_index}"
+        timestamp = submission.get("creationTimeSeconds")
+        verdict = submission.get("verdict")
+        item = grouped.setdefault(external_id, {
+            "external_problem_id": external_id,
+            "contest_id": int(contest_id),
+            "problem_index": str(problem_index),
+            "title": problem.get("name"),
+            "rating": problem.get("rating"),
+            "tags": problem.get("tags") if isinstance(problem.get("tags"), list) else [],
+            "submission_count": 0,
+            "accepted": False,
+            "first_submission_at": timestamp,
+            "last_submission_at": timestamp,
+        })
+
+        item["submission_count"] += 1
+        item["accepted"] = item["accepted"] or verdict == "OK"
+
+        if timestamp is not None:
+            if item["first_submission_at"] is None or timestamp < item["first_submission_at"]:
+                item["first_submission_at"] = timestamp
+            if item["last_submission_at"] is None or timestamp > item["last_submission_at"]:
+                item["last_submission_at"] = timestamp
+
+    outcomes = []
+    for item in grouped.values():
+        if item["accepted"]:
+            status = "solved"
+        elif history_complete:
+            status = "attempted_not_solved"
+        else:
+            status = "attempted_unknown"
+
+        outcomes.append({
+            **item,
+            "status": status,
+        })
+
+    outcomes.sort(key=lambda item: item["external_problem_id"])
+    return outcomes
+
+
 def sync_codeforces_profile(
     db: Session, user: User, account_id: UUID
 ) -> PlatformProfileSnapshot:
@@ -49,6 +117,23 @@ def sync_codeforces_profile(
             if contest_id is not None and problem_index:
                 solved_ids.add(f"{contest_id}-{problem_index}")
 
+        history_complete = bool(submission_result["history_complete"])
+        per_problem_outcomes = _summarize_problem_outcomes(
+            submissions,
+            history_complete=history_complete,
+        )
+        outcome_counts = {
+            "solved": sum(item["status"] == "solved" for item in per_problem_outcomes),
+            "attempted_not_solved": sum(
+                item["status"] == "attempted_not_solved"
+                for item in per_problem_outcomes
+            ),
+            "attempted_unknown": sum(
+                item["status"] == "attempted_unknown"
+                for item in per_problem_outcomes
+            ),
+        }
+
         now = datetime.now(timezone.utc)
         metrics = {
             "handle": handle,
@@ -65,9 +150,12 @@ def sync_codeforces_profile(
             "registration_time_seconds": profile.get(
                 "registrationTimeSeconds"
             ),
-            "history_complete": submission_result["history_complete"],
+            "history_complete": history_complete,
             "scan_limit": submission_result["scan_limit"],
             "rating_history": rating_history[-100:],
+            "problem_history_schema_version": 1,
+            "per_problem_outcomes": per_problem_outcomes,
+            "per_problem_outcome_counts": outcome_counts,
         }
         snapshot = PlatformProfileSnapshot(
             platform_account_id=account.id,
