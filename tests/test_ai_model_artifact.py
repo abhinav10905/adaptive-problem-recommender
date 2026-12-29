@@ -64,3 +64,25 @@ def test_training_fingerprint_is_stable_and_sensitive_to_labels():
 
     assert first == same
     assert first != changed
+
+
+
+def test_serialized_sklearn_forest_matches_portable_predictions():
+    import pytest
+    sklearn_ensemble = pytest.importorskip("sklearn.ensemble")
+    from recommender.ai_agent.model_artifact import serialize_forest
+
+    model = sklearn_ensemble.RandomForestClassifier(
+        n_estimators=5,
+        max_depth=3,
+        random_state=7,
+    )
+    features = [[0.0], [0.2], [0.8], [1.0], [0.1], [0.9]]
+    labels = [0, 0, 1, 1, 0, 1]
+    model.fit(features, labels)
+
+    portable = PortableRandomForest(serialize_forest(model))
+    expected = model.predict_proba([[0.15], [0.85]])
+    actual = portable.predict_proba([[0.15], [0.85]])
+
+    assert actual == pytest.approx(expected.tolist())
