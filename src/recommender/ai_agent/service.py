@@ -310,6 +310,55 @@ def _attempt_training_rows(
                 source="codeforces_submission_history",
             )
 
+    # LeetCode exposes only a small recent accepted-submission window on its
+    # public GraphQL endpoint. Use these as positive-only examples when the
+    # title slug maps exactly to a catalogue problem URL. Never infer negatives.
+    leetcode_accounts = db.scalars(
+        select(PlatformAccount).where(
+            PlatformAccount.user_id == user_id,
+            func.lower(PlatformAccount.platform) == "leetcode",
+        )
+    ).all()
+    for account in leetcode_accounts:
+        snapshot = _latest_profile_snapshot(db, account.id)
+        if snapshot is None:
+            continue
+        recent = (snapshot.metrics or {}).get("recent_accepted_problems") or []
+        if not isinstance(recent, list):
+            continue
+        recent_slugs = {
+            str(item.get("title_slug"))
+            for item in recent
+            if isinstance(item, dict) and item.get("title_slug")
+        }
+        if not recent_slugs:
+            continue
+
+        catalogue = db.scalars(
+            select(CodingProblem).where(
+                func.lower(CodingProblem.platform) == "leetcode",
+                CodingProblem.problem_url.is_not(None),
+            )
+        ).all()
+        problems_by_slug = {
+            problem.problem_url.rstrip("/").split("/")[-1]: problem
+            for problem in catalogue
+            if problem.problem_url
+        }
+        for slug in recent_slugs:
+            problem = problems_by_slug.get(slug)
+            if problem is None:
+                continue
+            if ("leetcode", problem.external_problem_id) in apr_problem_keys:
+                continue
+            append_row(
+                problem,
+                label=1,
+                attempts_count=1,
+                time_taken=0.0,
+                source="leetcode_recent_accepted",
+            )
+
     return features, labels, detail
 
 
