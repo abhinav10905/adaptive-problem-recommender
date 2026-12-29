@@ -1,8 +1,8 @@
-"""Per-user AI analysis and train-on-demand learning models.
+"""Per-user AI analysis with durable, evidence-based training data.
 
-The service deliberately trains only from the authenticated user's own APR
-attempt history. Platform profile snapshots enrich the analysis, but aggregate
-counts are never interpreted as per-problem solved/unsolved labels.
+Training uses the authenticated user's APR attempts plus eligible per-problem
+outcomes from supported public platform history. Aggregate profile counts and
+missing records are never interpreted as per-problem solved/unsolved labels.
 """
 from __future__ import annotations
 
@@ -737,7 +737,7 @@ def predict_topic_difficulty(
         selected,
         (
             f"Personal model estimates a {probability:.0%} success probability "
-            f"for this difficulty based on your recorded APR outcomes."
+            f"for this difficulty based on your recorded practice and eligible platform outcomes."
         ),
     )
 
