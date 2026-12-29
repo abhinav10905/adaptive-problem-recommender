@@ -1,0 +1,385 @@
+"""Per-user AI analysis and train-on-demand learning models.
+
+The service deliberately trains only from the authenticated user's own APR
+attempt history. Platform profile snapshots enrich the analysis, but aggregate
+counts are never interpreted as per-problem solved/unsolved labels.
+"""
+from __future__ import annotations
+
+from collections import Counter
+from datetime import datetime, timezone
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from recommender.database.models import (
+    CodingProblem,
+    PlatformAccount,
+    PlatformStatistic,
+    ProblemAttempt,
+    ProblemTopic,
+    Topic,
+    TopicMastery,
+)
+from recommender.database.platform_profile_models import PlatformProfileSnapshot
+
+PLATFORMS = ("leetcode", "codeforces", "codechef", "hackerrank")
+DIFFICULTY_VALUE = {"easy": 1.0, "medium": 2.0, "hard": 3.0}
+PLATFORM_VALUE = {name: float(index + 1) for index, name in enumerate(PLATFORMS)}
+
+
+def _utc(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat()
+
+
+def _latest_profile_snapshot(
+    db: Session, account_id: UUID
+) -> PlatformProfileSnapshot | None:
+    return db.scalar(
+        select(PlatformProfileSnapshot)
+        .where(PlatformProfileSnapshot.platform_account_id == account_id)
+        .order_by(PlatformProfileSnapshot.fetched_at.desc())
+        .limit(1)
+    )
+
+
+def _platform_overview(db: Session, user_id: UUID) -> list[dict[str, Any]]:
+    accounts = db.scalars(
+        select(PlatformAccount)
+        .where(PlatformAccount.user_id == user_id)
+        .order_by(PlatformAccount.platform)
+    ).all()
+    result: list[dict[str, Any]] = []
+
+    for account in accounts:
+        platform = account.platform.strip().lower()
+        snapshot = _latest_profile_snapshot(db, account.id)
+        row: dict[str, Any] = {
+            "platform": platform,
+            "username": account.platform_username,
+            "connected": bool(account.is_active),
+            "verified": bool(account.is_verified),
+            "last_synced_at": _utc(account.last_synced_at),
+            "snapshot_at": _utc(snapshot.fetched_at) if snapshot else None,
+            "total_solved_reported": snapshot.total_solved if snapshot else None,
+            "submissions_scanned": snapshot.submissions_scanned if snapshot else None,
+            "accepted_submissions": snapshot.accepted_submissions if snapshot else None,
+            "current_rating": snapshot.current_rating if snapshot else None,
+            "data_availability": "profile_not_synced" if snapshot is None else "profile_snapshot_available",
+            "problem_history": "not_persisted",
+            "coverage_notes": [],
+        }
+
+        if platform == "leetcode":
+            stat = db.scalar(
+                select(PlatformStatistic)
+                .where(PlatformStatistic.platform_account_id == account.id)
+                .order_by(PlatformStatistic.fetched_at.desc())
+                .limit(1)
+            )
+            if stat is not None:
+                row.update({
+                    "snapshot_at": _utc(stat.fetched_at),
+                    "total_solved_reported": stat.total_solved,
+                    "easy_solved": stat.easy_solved,
+                    "medium_solved": stat.medium_solved,
+                    "hard_solved": stat.hard_solved,
+                    "total_questions": stat.total_questions,
+                    "global_ranking": stat.global_ranking,
+                    "current_rating": stat.contest_rating,
+                    "data_availability": "aggregate_statistics_available",
+                })
+            row["coverage_notes"].append(
+                "LeetCode aggregate statistics are stored; individual accepted problem history is not stored by the current sync."
+            )
+        elif platform == "codeforces" and snapshot is not None:
+            metrics = snapshot.metrics or {}
+            row["history_scan_complete"] = metrics.get("history_complete")
+            row["scan_limit"] = metrics.get("scan_limit")
+            row["problem_history"] = "scan_metadata_only"
+            row["coverage_notes"].append(
+                "The sync scanned submissions and calculated solved totals, but individual solved problem IDs are not persisted."
+            )
+            if metrics.get("history_complete") is False:
+                row["coverage_notes"].append(
+                    "The platform submission scan was capped or incomplete."
+                )
+        elif platform == "codechef":
+            row["coverage_notes"].append(
+                "The current integration stores profile and contest aggregates, not a complete per-problem accepted history."
+            )
+        elif platform == "hackerrank" and snapshot is not None:
+            metrics = snapshot.metrics or {}
+            row["recent_challenges_available"] = bool(metrics.get("recent_challenges"))
+            row["submission_history_available"] = bool(metrics.get("submission_history"))
+            row["coverage_notes"].append(
+                "HackerRank submission history and recent challenges are retained as profile metrics; completeness and per-problem solved status are not guaranteed."
+            )
+
+        result.append(row)
+
+    return result
+
+
+def _attempt_training_rows(
+    db: Session, user_id: UUID
+) -> tuple[list[list[float]], list[int], list[dict[str, Any]]]:
+    attempts = db.execute(
+        select(ProblemAttempt, CodingProblem)
+        .join(CodingProblem, CodingProblem.id == ProblemAttempt.problem_id)
+        .where(ProblemAttempt.user_id == user_id)
+        .order_by(ProblemAttempt.attempted_at.asc(), ProblemAttempt.id.asc())
+    ).all()
+
+    mastery_rows = db.execute(
+        select(TopicMastery, Topic.name)
+        .join(Topic, Topic.id == TopicMastery.topic_id)
+        .where(TopicMastery.user_id == user_id)
+    ).all()
+    mastery_by_name = {
+        name: float(mastery.mastery_score or 0.0)
+        for mastery, name in mastery_rows
+        if name != "Admin Permission Test"
+    }
+
+    features: list[list[float]] = []
+    labels: list[int] = []
+    detail: list[dict[str, Any]] = []
+
+    for attempt, problem in attempts:
+        topic_names = db.scalars(
+            select(Topic.name)
+            .join(ProblemTopic, ProblemTopic.topic_id == Topic.id)
+            .where(
+                ProblemTopic.problem_id == problem.id,
+                Topic.name != "Admin Permission Test",
+            )
+        ).all()
+        topic_scores = [
+            mastery_by_name[name]
+            for name in topic_names
+            if name in mastery_by_name
+        ]
+        avg_mastery = (
+            sum(topic_scores) / len(topic_scores)
+            if topic_scores else 0.0
+        )
+        platform = (problem.platform or "").lower()
+        features.append([
+            DIFFICULTY_VALUE.get((problem.difficulty or "").lower(), 0.0),
+            avg_mastery,
+            float(len(topic_names)),
+            float(attempt.attempts_count or 1),
+            float(attempt.time_taken_minutes or 0),
+            PLATFORM_VALUE.get(platform, 0.0),
+        ])
+        labels.append(1 if attempt.is_solved else 0)
+        detail.append({
+            "platform": platform,
+            "difficulty": problem.difficulty,
+            "topic_names": list(topic_names),
+            "is_solved": bool(attempt.is_solved),
+        })
+
+    return features, labels, detail
+
+
+def _train_model(
+    features: list[list[float]], labels: list[int]
+) -> dict[str, Any]:
+    """Train and evaluate a user-specific classifier when data permits."""
+    counts = Counter(labels)
+    result: dict[str, Any] = {
+        "status": "insufficient_data",
+        "algorithm": "RandomForestClassifier",
+        "training_records": len(labels),
+        "class_counts": {"not_solved": counts.get(0, 0), "solved": counts.get(1, 0)},
+        "model_persisted": False,
+        "note": (
+            "Training data is retained in the user's APR attempt records. "
+            "The model is fitted on demand per request because this deployment "
+            "may use ephemeral application filesystems."
+        ),
+    }
+    if len(labels) < 20 or min(counts.get(0, 0), counts.get(1, 0)) < 5:
+        result["note"] = (
+            "At least 20 attempt records and at least 5 examples of each outcome "
+            "are required before fitting a user-specific model. No synthetic labels are created."
+        )
+        return result
+
+    try:
+        from sklearn.ensemble import RandomForestClassifier
+        from sklearn.metrics import balanced_accuracy_score, f1_score
+        from sklearn.model_selection import train_test_split
+
+        x_train, x_test, y_train, y_test = train_test_split(
+            features,
+            labels,
+            test_size=0.25,
+            random_state=42,
+            stratify=labels,
+        )
+        evaluator = RandomForestClassifier(
+            n_estimators=160,
+            max_depth=6,
+            min_samples_leaf=2,
+            class_weight="balanced",
+            random_state=42,
+        )
+        evaluator.fit(x_train, y_train)
+        predicted = evaluator.predict(x_test)
+        model = RandomForestClassifier(
+            n_estimators=160,
+            max_depth=6,
+            min_samples_leaf=2,
+            class_weight="balanced",
+            random_state=42,
+        )
+        model.fit(features, labels)
+        result.update({
+            "status": "trained_on_demand",
+            "evaluation_records": len(y_test),
+            "balanced_accuracy": round(float(balanced_accuracy_score(y_test, predicted)), 4),
+            "f1_score": round(float(f1_score(y_test, predicted, zero_division=0)), 4),
+            "model_persisted": False,
+            "_model": model,
+        })
+        return result
+    except Exception as exc:
+        result["status"] = "training_unavailable"
+        result["note"] = f"Model training could not be completed: {type(exc).__name__}: {exc}"
+        return result
+
+
+def _topic_analysis(db: Session, user_id: UUID) -> list[dict[str, Any]]:
+    rows = db.execute(
+        select(TopicMastery, Topic.name)
+        .join(Topic, Topic.id == TopicMastery.topic_id)
+        .where(
+            TopicMastery.user_id == user_id,
+            Topic.name != "Admin Permission Test",
+        )
+        .order_by(TopicMastery.mastery_score.asc(), Topic.name.asc())
+    ).all()
+    output = []
+    for mastery, name in rows:
+        output.append({
+            "topic": name,
+            "mastery_score": round(float(mastery.mastery_score or 0), 2),
+            "problems_attempted": int(mastery.problems_attempted or 0),
+            "problems_solved": int(mastery.problems_solved or 0),
+            "accuracy_percentage": round(float(mastery.accuracy_percentage or 0), 2),
+            "last_practiced_at": _utc(mastery.last_practiced_at),
+        })
+    return output
+
+
+def analyze_user(
+    db: Session, user_id: UUID, train: bool = False
+) -> dict[str, Any]:
+    platforms = _platform_overview(db, user_id)
+    features, labels, attempt_details = _attempt_training_rows(db, user_id)
+    topics = _topic_analysis(db, user_id)
+    model_report = _train_model(features, labels) if train else {
+        "status": "not_requested",
+        "algorithm": "RandomForestClassifier",
+        "training_records": len(labels),
+        "model_persisted": False,
+        "note": "Call POST /ai-agent/train to evaluate and fit a model from this user's real APR attempt history.",
+    }
+
+    difficulty_counts = Counter(
+        (item.get("difficulty") or "Unknown").title()
+        for item in attempt_details
+    )
+    solved_count = sum(labels)
+    attempted_count = len(labels)
+    platform_coverage = {
+        "connected_accounts": len(platforms),
+        "synced_accounts": sum(1 for item in platforms if item["snapshot_at"]),
+        "platforms_with_profile_data": sorted({
+            item["platform"] for item in platforms if item["snapshot_at"]
+        }),
+    }
+    weaknesses = [
+        topic for topic in topics
+        if topic["problems_attempted"] > 0
+    ][:3]
+
+    insights = []
+    if attempted_count:
+        accuracy = round((solved_count / attempted_count) * 100, 2)
+        insights.append({
+            "type": "practice_performance",
+            "title": "APR recorded practice accuracy",
+            "value": accuracy,
+            "unit": "percent",
+            "evidence": f"{solved_count} solved outcomes across {attempted_count} APR attempt records.",
+        })
+    else:
+        accuracy = None
+        insights.append({
+            "type": "data_gap",
+            "title": "No APR attempt history yet",
+            "value": None,
+            "evidence": "Platform profile aggregates cannot replace per-problem learning outcomes.",
+        })
+
+    if weaknesses:
+        weakest = weaknesses[0]
+        insights.append({
+            "type": "topic_focus",
+            "title": "Lowest recorded topic mastery",
+            "value": weakest["topic"],
+            "evidence": f"Recorded mastery is {weakest['mastery_score']}% from {weakest['problems_attempted']} attempted problems.",
+        })
+
+    limitations = [
+        "External platform aggregate solved counts are not treated as per-problem labels.",
+        "A missing problem from a platform response is not classified as unsolved.",
+        "Cross-platform duplicate resolution is not inferred without a reliable problem identity match.",
+    ]
+    for platform in platforms:
+        limitations.extend(platform["coverage_notes"])
+
+    model_public = {key: value for key, value in model_report.items() if not key.startswith("_")}
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "data_scope": "authenticated_user_only",
+        "platforms": platforms,
+        "platform_coverage": platform_coverage,
+        "practice_history": {
+            "attempt_records": attempted_count,
+            "solved_outcomes": solved_count,
+            "not_solved_outcomes": attempted_count - solved_count,
+            "accuracy_percentage": accuracy,
+            "difficulty_distribution": dict(difficulty_counts),
+        },
+        "topic_mastery": topics,
+        "priority_topics": weaknesses,
+        "insights": insights,
+        "model": model_public,
+        "data_limitations": list(dict.fromkeys(limitations)),
+    }
+
+
+def train_user_model(db: Session, user_id: UUID) -> dict[str, Any]:
+    analysis = analyze_user(db, user_id, train=True)
+    return {
+        "message": (
+            "The per-user model was fitted from available APR attempt records."
+            if analysis["model"]["status"] == "trained_on_demand"
+            else "The model was not fitted; see the training status and data requirements."
+        ),
+        "training": analysis["model"],
+        "data_summary": analysis["practice_history"],
+        "platform_coverage": analysis["platform_coverage"],
+        "data_limitations": analysis["data_limitations"],
+    }
