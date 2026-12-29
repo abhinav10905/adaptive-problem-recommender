@@ -137,6 +137,22 @@ def _attempt_training_rows(
         .order_by(ProblemAttempt.attempted_at.asc(), ProblemAttempt.id.asc())
     ).all()
 
+    problem_ids = list({problem.id for _, problem in attempts})
+    topic_rows = (
+        db.execute(
+            select(ProblemTopic.problem_id, Topic.name)
+            .join(Topic, Topic.id == ProblemTopic.topic_id)
+            .where(
+                ProblemTopic.problem_id.in_(problem_ids),
+                Topic.name != "Admin Permission Test",
+            )
+        ).all()
+        if problem_ids else []
+    )
+    topics_by_problem: dict[UUID, list[str]] = {}
+    for problem_id, topic_name in topic_rows:
+        topics_by_problem.setdefault(problem_id, []).append(topic_name)
+
     mastery_rows = db.execute(
         select(TopicMastery, Topic.name)
         .join(Topic, Topic.id == TopicMastery.topic_id)
@@ -153,14 +169,7 @@ def _attempt_training_rows(
     detail: list[dict[str, Any]] = []
 
     for attempt, problem in attempts:
-        topic_names = db.scalars(
-            select(Topic.name)
-            .join(ProblemTopic, ProblemTopic.topic_id == Topic.id)
-            .where(
-                ProblemTopic.problem_id == problem.id,
-                Topic.name != "Admin Permission Test",
-            )
-        ).all()
+        topic_names = topics_by_problem.get(problem.id, [])
         topic_scores = [
             mastery_by_name[name]
             for name in topic_names
