@@ -288,6 +288,8 @@ def _attempt_training_rows(
     ).all()
 
     for account in accounts:
+        if not account.is_verified:
+            continue
         snapshot = _latest_profile_snapshot(db, account.id)
         if snapshot is None:
             continue
@@ -352,6 +354,8 @@ def _attempt_training_rows(
         )
     ).all()
     for account in leetcode_accounts:
+        if not account.is_verified:
+            continue
         snapshot = _latest_profile_snapshot(db, account.id)
         if snapshot is None:
             continue
@@ -655,6 +659,7 @@ def analyze_user(
 
     limitations = [
         "External platform aggregate solved counts are not treated as per-problem labels.",
+        "External per-problem outcomes are eligible for model training only when the linked platform account is ownership-verified.",
         "A missing problem from a platform response is not classified as unsolved.",
         "Cross-platform duplicate resolution is not inferred without a reliable problem identity match.",
     ]
