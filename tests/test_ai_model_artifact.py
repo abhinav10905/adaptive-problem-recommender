@@ -85,4 +85,5 @@ def test_serialized_sklearn_forest_matches_portable_predictions():
     expected = model.predict_proba([[0.15], [0.85]])
     actual = portable.predict_proba([[0.15], [0.85]])
 
-    assert actual == pytest.approx(expected.tolist())
+    for actual_row, expected_row in zip(actual, expected):
+        assert actual_row == pytest.approx(expected_row.tolist())
