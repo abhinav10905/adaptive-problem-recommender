@@ -15,6 +15,10 @@ interface PlatformAnalysis {
   current_rating: number | null
   data_availability: string
   problem_history: string
+  per_problem_records?: number
+  per_problem_solved?: number
+  per_problem_attempted_not_solved?: number
+  per_problem_attempted_unknown?: number
   coverage_notes: string[]
 }
 
@@ -209,6 +213,22 @@ export default function AIAgentPage() {
                   <p className="mt-1 font-semibold">{platform.problem_history.replaceAll('_', ' ')}</p>
                 </div>
               </div>
+              {platform.platform === 'codeforces' && platform.per_problem_records !== undefined && (
+                <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+                  <div className="rounded-lg bg-slate-800/70 p-2">
+                    <p className="text-slate-500">Solved</p>
+                    <p className="mt-1 font-semibold text-emerald-300">{platform.per_problem_solved ?? 0}</p>
+                  </div>
+                  <div className="rounded-lg bg-slate-800/70 p-2">
+                    <p className="text-slate-500">Attempted, not solved</p>
+                    <p className="mt-1 font-semibold">{platform.per_problem_attempted_not_solved ?? 0}</p>
+                  </div>
+                  <div className="rounded-lg bg-slate-800/70 p-2">
+                    <p className="text-slate-500">Unknown</p>
+                    <p className="mt-1 font-semibold text-amber-300">{platform.per_problem_attempted_unknown ?? 0}</p>
+                  </div>
+                </div>
+              )}
               {platform.coverage_notes.map((note) => (
                 <p key={note} className="mt-3 text-xs leading-5 text-slate-500">{note}</p>
               ))}
