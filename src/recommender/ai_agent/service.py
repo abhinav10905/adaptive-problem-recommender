@@ -102,9 +102,20 @@ def _platform_overview(db: Session, user_id: UUID) -> list[dict[str, Any]]:
                     "current_rating": stat.contest_rating,
                     "data_availability": "aggregate_statistics_available",
                 })
-            row["coverage_notes"].append(
-                "LeetCode aggregate statistics are stored; individual accepted problem history is not stored by the current sync."
+            recent_accepted = (
+                (snapshot.metrics or {}).get("recent_accepted_problems") or []
+                if snapshot is not None else []
             )
+            if recent_accepted:
+                row["problem_history"] = "partial_recent_accepted_only"
+                row["recent_accepted_problem_count"] = len(recent_accepted)
+                row["coverage_notes"].append(
+                    "The public LeetCode endpoint provides at most 20 recent accepted submissions. This is partial positive-only history; older solves and failed submissions are not available from this public query."
+                )
+            else:
+                row["coverage_notes"].append(
+                    "LeetCode aggregate statistics are available, but no recent per-problem accepted history was returned by the current sync."
+                )
         elif platform == "codeforces" and snapshot is not None:
             metrics = snapshot.metrics or {}
             row["history_scan_complete"] = metrics.get("history_complete")
