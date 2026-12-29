@@ -83,6 +83,11 @@ def _platform_overview(db: Session, user_id: UUID) -> list[dict[str, Any]]:
             "coverage_notes": [],
         }
 
+        if not account.is_verified:
+            row["coverage_notes"].append(
+                "This platform account is not ownership-verified. Its public profile data can be displayed, but its per-problem history is excluded from model training."
+            )
+
         if platform == "leetcode":
             stat = db.scalar(
                 select(PlatformStatistic)
