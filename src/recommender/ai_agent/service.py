@@ -591,6 +591,7 @@ def analyze_user(
         "training_records": len(labels),
         "model_persisted": saved_model_is_current,
         "model_version": saved_model.artifact_version if saved_model_is_current else None,
+        **(saved_model.metrics or {}) if saved_model_is_current else {},
         "note": (
             "A versioned model artifact matching the current training data is saved in the database."
             if saved_model_is_current
