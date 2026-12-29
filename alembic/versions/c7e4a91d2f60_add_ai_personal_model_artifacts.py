@@ -31,7 +31,6 @@ def upgrade() -> None:
             ["user_id"], ["users.id"], ondelete="CASCADE"
         ),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("user_id", name="uq_ai_personal_models_user_id"),
     )
     op.create_index(
         op.f("ix_ai_personal_models_user_id"),
