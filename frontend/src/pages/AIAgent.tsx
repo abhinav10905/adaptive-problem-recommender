@@ -37,6 +37,12 @@ interface AgentAnalysis {
     accuracy_percentage: number | null
     difficulty_distribution: Record<string, number>
   }
+  model_training_data?: {
+    total_records: number
+    apr_attempt_records: number
+    external_problem_records: number
+    external_sources: string[]
+  }
   topic_mastery: Array<{
     topic: string
     mastery_score: number
@@ -251,6 +257,16 @@ export default function AIAgentPage() {
               <p className="text-xs text-slate-400">Balanced accuracy</p>
               <p className="mt-1 text-xl font-bold">{analysis.model.balanced_accuracy == null ? '—' : (analysis.model.balanced_accuracy * 100).toFixed(1) + '%'}</p>
             </div>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2 text-xs">
+            <span className={analysis.model.model_persisted ? 'rounded-full bg-emerald-500/10 px-2.5 py-1 text-emerald-300' : 'rounded-full bg-amber-500/10 px-2.5 py-1 text-amber-300'}>
+              {analysis.model.model_persisted ? 'Saved in database' : 'Not persisted'}
+            </span>
+            {analysis.model_training_data && (
+              <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">
+                {analysis.model_training_data.external_problem_records} external problem records
+              </span>
+            )}
           </div>
           <p className="mt-4 text-xs leading-5 text-slate-500">{analysis.model.note}</p>
         </div>
