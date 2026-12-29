@@ -10,6 +10,11 @@ from recommender.database.models import (
     TopicMastery,
 )
 
+from recommender.ai_agent.service import (
+    build_user_difficulty_model,
+    predict_topic_difficulty,
+)
+
 from recommender.recommendations.service import (
     EXCLUDED_TOPIC_NAMES,
     _get_next_difficulty,
@@ -472,6 +477,8 @@ def get_personalized_learning_path(
         if is_solved
     }
 
+    ai_model_bundle = build_user_difficulty_model(db, user_id)
+
     topic_data = {}
 
     for topic in topics:
@@ -495,11 +502,18 @@ def get_personalized_learning_path(
             topic.id,
         )
 
-        difficulty, difficulty_reason = _get_next_difficulty(
+        ai_choice = predict_topic_difficulty(
+            ai_model_bundle,
             mastery_score,
-            recent["recent_accuracy_percentage"],
-            recent["recent_attempts"],
         )
+        if ai_choice is not None:
+            difficulty, difficulty_reason = ai_choice
+        else:
+            difficulty, difficulty_reason = _get_next_difficulty(
+                mastery_score,
+                recent["recent_accuracy_percentage"],
+                recent["recent_attempts"],
+            )
 
         topic_data[topic.name] = {
             "topic": topic,
