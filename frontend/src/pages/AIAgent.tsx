@@ -115,7 +115,7 @@ export default function AIAgentPage() {
       const status = response.data?.training?.status
       setMessage(
         status === 'trained_on_demand'
-          ? 'The model was trained and evaluated using your available APR attempt history.'
+          ? 'The model was trained and evaluated using your APR attempts and eligible external per-problem outcomes.'
           : 'The model could not be fitted yet. Review the training requirements below.',
       )
       await loadAnalysis()
