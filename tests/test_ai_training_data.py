@@ -31,7 +31,7 @@ def _user_and_account(db, platform):
         platform=platform,
         platform_username=f"{platform}-learner",
         is_active=True,
-        is_verified=False,
+        is_verified=True,
     )
     db.add(account)
     db.flush()
@@ -216,6 +216,44 @@ def test_apr_attempt_takes_precedence_over_external_duplicate():
         assert labels == [1]
         assert len(details) == 1
         assert details[0]["source"] == "apr_attempt"
+    finally:
+        db.close()
+        engine.dispose()
+
+
+
+def test_unverified_external_account_is_excluded_from_model_training():
+    engine, db = _session()
+    try:
+        user, account = _user_and_account(db, "codeforces")
+        account.is_verified = False
+        problem = CodingProblem(
+            platform="codeforces",
+            external_problem_id="4000-A",
+            title="Unverified account problem",
+            difficulty="Easy",
+        )
+        db.add(problem)
+        db.flush()
+        db.add(PlatformProfileSnapshot(
+            platform_account_id=account.id,
+            metrics={
+                "history_complete": True,
+                "per_problem_outcomes": [
+                    {
+                        "external_problem_id": "4000-A",
+                        "status": "solved",
+                        "submission_count": 1,
+                    },
+                ],
+            },
+        ))
+        db.commit()
+
+        _, labels, details = _attempt_training_rows(db, user.id)
+
+        assert labels == []
+        assert details == []
     finally:
         db.close()
         engine.dispose()
