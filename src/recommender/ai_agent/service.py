@@ -195,6 +195,26 @@ def _attempt_training_rows(
     for problem_id, topic_name in topic_rows:
         topics_by_problem.setdefault(problem_id, []).append(topic_name)
 
+    def load_topics_for_problems(problems: list[CodingProblem]) -> None:
+        missing_ids = [
+            problem.id for problem in problems
+            if problem.id not in topics_by_problem
+        ]
+        if not missing_ids:
+            return
+        rows = db.execute(
+            select(ProblemTopic.problem_id, Topic.name)
+            .join(Topic, Topic.id == ProblemTopic.topic_id)
+            .where(
+                ProblemTopic.problem_id.in_(missing_ids),
+                Topic.name != "Admin Permission Test",
+            )
+        ).all()
+        for problem_id in missing_ids:
+            topics_by_problem[problem_id] = []
+        for problem_id, topic_name in rows:
+            topics_by_problem[problem_id].append(topic_name)
+
     mastery_rows = db.execute(
         select(TopicMastery, Topic.name)
         .join(Topic, Topic.id == TopicMastery.topic_id)
@@ -298,6 +318,7 @@ def _attempt_training_rows(
             problem.external_problem_id: problem
             for problem in catalogue_rows
         }
+        load_topics_for_problems(catalogue_rows)
 
         for outcome in valid_outcomes:
             external_id = str(outcome["external_problem_id"])
@@ -356,6 +377,7 @@ def _attempt_training_rows(
             for problem in catalogue
             if problem.problem_url
         }
+        load_topics_for_problems(catalogue)
         for slug in recent_slugs:
             problem = problems_by_slug.get(slug)
             if problem is None:
@@ -495,12 +517,16 @@ def _train_model(
             "model_version": 1,
             "training_fingerprint": fingerprint,
             "note": (
-                "The model was trained from this user's APR attempt outcomes "
-                "and stored as a versioned JSON tree artifact in the database."
+                "The model was trained from this user's APR attempts and eligible "
+                "external per-problem outcomes, then stored as a versioned "
+                "JSON tree artifact in the database."
                 if persisted
                 else "The model was fitted in memory. " + (
-                    persistence_note or
-                    "A database session was not supplied, so the artifact was not saved."
+                    persistence_note or (
+                        "Persistence was intentionally skipped for this read-only recommendation request."
+                        if db is not None and user_id is not None
+                        else "A database session was not supplied, so the artifact was not saved."
+                    )
                 )
             ),
             "_model": portable_model,
@@ -664,7 +690,7 @@ def analyze_user(
 def build_user_difficulty_model(
     db: Session, user_id: UUID
 ) -> dict[str, Any] | None:
-    """Load a matching persisted model or train and persist a fresh one."""
+    """Load a matching persisted model or train an in-memory fallback."""
     features, labels, details = _attempt_training_rows(db, user_id)
     fingerprint = training_fingerprint(features, labels)
     stored = db.scalar(
