@@ -27,7 +27,9 @@ jobs:
       - name: Run focused AI and integration tests
         env:
           PYTHONPATH: src
-        run: pytest -q tests/test_ai_model_artifact.py tests/test_codeforces_problem_outcomes.py tests/test_leetcode_recent_history.py
+        run: |
+          alembic heads
+          pytest -q tests/test_ai_model_artifact.py tests/test_ai_training_data.py tests/test_codeforces_problem_outcomes.py tests/test_leetcode_recent_history.py
 
   frontend:
     runs-on: ubuntu-latest
