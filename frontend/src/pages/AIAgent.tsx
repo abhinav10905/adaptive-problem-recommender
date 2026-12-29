@@ -19,6 +19,7 @@ interface PlatformAnalysis {
   per_problem_solved?: number
   per_problem_attempted_not_solved?: number
   per_problem_attempted_unknown?: number
+  recent_accepted_problem_count?: number
   coverage_notes: string[]
 }
 
@@ -219,6 +220,12 @@ export default function AIAgentPage() {
                   <p className="mt-1 font-semibold">{platform.problem_history.replaceAll('_', ' ')}</p>
                 </div>
               </div>
+              {platform.platform === 'leetcode' && platform.recent_accepted_problem_count !== undefined && (
+                <div className="mt-3 rounded-lg bg-slate-800/70 p-3 text-xs">
+                  <p className="text-slate-500">Recent accepted problems (partial history)</p>
+                  <p className="mt-1 font-semibold text-emerald-300">{platform.recent_accepted_problem_count}</p>
+                </div>
+              )}
               {platform.platform === 'codeforces' && platform.per_problem_records !== undefined && (
                 <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
                   <div className="rounded-lg bg-slate-800/70 p-2">
