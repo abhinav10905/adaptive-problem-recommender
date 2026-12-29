@@ -5,6 +5,11 @@ from uuid import UUID
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
+from recommender.ai_agent.service import (
+    build_user_difficulty_model,
+    predict_topic_difficulty,
+)
+
 from recommender.database.models import (
     CodingProblem,
     ProblemAttempt,
@@ -421,6 +426,9 @@ def get_difficulty_recommendations(
         )
     )
 
+    # Fit at most one per-user model for this recommendation request.
+    ai_model_bundle = build_user_difficulty_model(db, user_id)
+
     recommendations = []
 
     for topic in topics:
@@ -449,11 +457,18 @@ def get_difficulty_recommendations(
             topic.id,
         )
 
-        difficulty, reason = _get_next_difficulty(
+        ai_choice = predict_topic_difficulty(
+            ai_model_bundle,
             mastery_score,
-            recent["recent_accuracy_percentage"],
-            recent["recent_attempts"],
         )
+        if ai_choice is not None:
+            difficulty, reason = ai_choice
+        else:
+            difficulty, reason = _get_next_difficulty(
+                mastery_score,
+                recent["recent_accuracy_percentage"],
+                recent["recent_attempts"],
+            )
 
         problem_query = (
             select(CodingProblem)
