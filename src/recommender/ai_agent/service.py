@@ -102,13 +102,31 @@ def _platform_overview(db: Session, user_id: UUID) -> list[dict[str, Any]]:
             metrics = snapshot.metrics or {}
             row["history_scan_complete"] = metrics.get("history_complete")
             row["scan_limit"] = metrics.get("scan_limit")
-            row["problem_history"] = "scan_metadata_only"
-            row["coverage_notes"].append(
-                "The sync scanned submissions and calculated solved totals, but individual solved problem IDs are not persisted."
+            outcomes = metrics.get("per_problem_outcomes") or []
+            counts = metrics.get("per_problem_outcome_counts") or {}
+            row["problem_history"] = (
+                "complete_per_problem_outcomes"
+                if metrics.get("history_complete") is True
+                else "partial_per_problem_outcomes"
             )
-            if metrics.get("history_complete") is False:
+            row["per_problem_records"] = len(outcomes)
+            row["per_problem_solved"] = int(counts.get("solved", 0))
+            row["per_problem_attempted_not_solved"] = int(
+                counts.get("attempted_not_solved", 0)
+            )
+            row["per_problem_attempted_unknown"] = int(
+                counts.get("attempted_unknown", 0)
+            )
+            row["coverage_notes"].append(
+                "Per-problem submission summaries are now retained for the scanned Codeforces history. Only accepted submissions are positive solved labels."
+            )
+            if metrics.get("history_complete") is not True:
                 row["coverage_notes"].append(
-                    "The platform submission scan was capped or incomplete."
+                    "The Codeforces scan was capped or incomplete. Problems without an accepted submission in this scan remain attempted/unknown, not unsolved."
+                )
+            else:
+                row["coverage_notes"].append(
+                    "A problem with scanned submissions but no accepted verdict is marked attempted_not_solved because the available submission history was fully scanned."
                 )
         elif platform == "codechef":
             row["coverage_notes"].append(
