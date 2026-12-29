@@ -378,6 +378,8 @@ def _train_model(
     labels: list[int],
     db: Session | None = None,
     user_id: UUID | None = None,
+    *,
+    persist: bool = True,
 ) -> dict[str, Any]:
     """Train, evaluate and optionally persist a user's JSON model artifact."""
     counts = Counter(labels)
@@ -447,7 +449,7 @@ def _train_model(
         }
         persisted = False
         persistence_note = ""
-        if db is not None and user_id is not None:
+        if persist and db is not None and user_id is not None:
             try:
                 stored = db.scalar(
                     select(AIPersonalModel).where(
@@ -542,12 +544,27 @@ def analyze_user(
     platforms = _platform_overview(db, user_id)
     features, labels, attempt_details = _attempt_training_rows(db, user_id)
     topics = _topic_analysis(db, user_id)
+    current_fingerprint = training_fingerprint(features, labels)
+    saved_model = db.scalar(
+        select(AIPersonalModel).where(AIPersonalModel.user_id == user_id)
+    )
+    saved_model_is_current = bool(
+        saved_model is not None
+        and saved_model.artifact_version == 1
+        and saved_model.feature_schema_version == FEATURE_SCHEMA_VERSION
+        and saved_model.training_fingerprint == current_fingerprint
+    )
     model_report = _train_model(features, labels, db, user_id) if train else {
-        "status": "not_requested",
+        "status": "saved" if saved_model_is_current else "not_requested",
         "algorithm": "RandomForestClassifier",
         "training_records": len(labels),
-        "model_persisted": db.scalar(select(AIPersonalModel).where(AIPersonalModel.user_id == user_id)) is not None,
-        "note": "Call POST /ai-agent/train to evaluate and persist a versioned artifact from APR attempts and eligible external per-problem outcomes.",
+        "model_persisted": saved_model_is_current,
+        "model_version": saved_model.artifact_version if saved_model_is_current else None,
+        "note": (
+            "A versioned model artifact matching the current training data is saved in the database."
+            if saved_model_is_current
+            else "Call POST /ai-agent/train to evaluate and persist a versioned artifact from APR attempts and eligible external per-problem outcomes."
+        ),
     }
 
     apr_details = [
@@ -667,7 +684,7 @@ def build_user_difficulty_model(
             model = None
 
     if model is None:
-        report = _train_model(features, labels, db, user_id)
+        report = _train_model(features, labels, db, user_id, persist=False)
         model = report.get("_model")
         if report.get("status") != "trained_on_demand" or model is None:
             return None
