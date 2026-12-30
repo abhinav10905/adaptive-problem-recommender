@@ -71,7 +71,7 @@ class StatementHTMLParser(HTMLParser):
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.target_depth = 0
+        self.target_elements: list[str] = []
         self.target_parts = []
         self.all_parts = []
         self.ignored_depth = 0
@@ -96,12 +96,12 @@ class StatementHTMLParser(HTMLParser):
         searchable = f"{class_text} {id_text}".lower()
 
         if any(word in searchable for word in self.TARGET_WORDS):
-            self.target_depth += 1
+            self.target_elements.append(tag)
 
         if tag in {"p", "div", "li", "br", "h1", "h2", "h3"}:
             self.all_parts.append("\n")
 
-            if self.target_depth:
+            if self.target_elements:
                 self.target_parts.append("\n")
 
     def handle_endtag(self, tag):
@@ -118,18 +118,15 @@ class StatementHTMLParser(HTMLParser):
         if tag in {"p", "div", "li", "br", "h1", "h2", "h3"}:
             self.all_parts.append("\n")
 
-            if self.target_depth:
+            if self.target_elements:
                 self.target_parts.append("\n")
 
-        # A target container ends when its closing element is reached.
-        # Nested target containers are handled by the depth counter.
-        if self.target_depth and tag in {
-            "div",
-            "section",
-            "article",
-            "main",
-        }:
-            self.target_depth -= 1
+        # Only close the matching target element. Closing an ordinary
+        # nested div must not stop statement capture for its parent.
+        for index in range(len(self.target_elements) - 1, -1, -1):
+            if self.target_elements[index] == tag:
+                del self.target_elements[index:]
+                break
 
     def handle_data(self, data):
         if self.ignored_depth:
@@ -145,7 +142,7 @@ class StatementHTMLParser(HTMLParser):
 
         self.all_parts.append(text)
 
-        if self.target_depth:
+        if self.target_elements:
             self.target_parts.append(text)
 
     @staticmethod
