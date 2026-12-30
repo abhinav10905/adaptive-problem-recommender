@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Code2, Loader2 } from 'lucide-react'
-import { useAuth } from '../context/AuthContext'
 import { registerUser } from '../lib/auth'
 
 export default function Register() {
