@@ -9,7 +9,6 @@ import {
 import {
   getCurrentUser,
   loginUser,
-  loginWithGoogle,
   logoutUser,
   type User,
   type LoginCredentials,
@@ -19,7 +18,6 @@ interface AuthContextType {
   user: User | null
   loading: boolean
   login: (credentials: LoginCredentials) => Promise<void>
-  googleLogin: (credential: string) => Promise<void>
   logout: () => void
 }
 
@@ -57,10 +55,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(authenticatedUser)
   }
 
-  async function googleLogin(credential: string) {
-    const authenticatedUser = await loginWithGoogle(credential)
-    setUser(authenticatedUser)
-  }
 
   function logout() {
     logoutUser()
@@ -69,7 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, login, googleLogin, logout }}
+      value={{ user, loading, login, logout }}
     >
       {children}
     </AuthContext.Provider>
