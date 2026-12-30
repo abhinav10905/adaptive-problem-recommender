@@ -164,3 +164,49 @@ def test_unverified_platform_history_does_not_mark_catalogue_problems_solved():
     finally:
         db.close()
         engine.dispose()
+
+def test_leetcode_recent_accepted_slug_excludes_exact_catalogue_problem():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    db = Session(engine)
+    try:
+        user = User(
+            username="leetcode-solved-user",
+            email="leetcode-solved@example.com",
+            password_hash="test-only",
+        )
+        db.add(user)
+        db.flush()
+        problem = CodingProblem(
+            platform="leetcode",
+            external_problem_id="1",
+            title="Two Sum",
+            problem_url="https://leetcode.com/problems/two-sum/",
+            difficulty="Easy",
+        )
+        account = PlatformAccount(
+            user_id=user.id,
+            platform="leetcode",
+            platform_username="leetcode-solved-user",
+            is_active=True,
+            is_verified=True,
+        )
+        db.add_all([problem, account])
+        db.flush()
+        db.add(PlatformProfileSnapshot(
+            platform_account_id=account.id,
+            metrics={
+                "recent_accepted_problems": [
+                    {"title_slug": "two-sum", "status": "solved"},
+                    {"title_slug": "not-in-catalogue", "status": "solved"},
+                ],
+            },
+        ))
+        db.commit()
+
+        solved_ids = get_user_solved_problem_ids(db, user.id)
+
+        assert problem.id in solved_ids
+    finally:
+        db.close()
+        engine.dispose()
