@@ -5,7 +5,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from recommender.database.models import PlatformStatistic, User
-from recommender.integrations.leetcode.client import fetch_public_stats
+from recommender.database.platform_profile_models import PlatformProfileSnapshot
+from recommender.integrations.leetcode.client import (
+    fetch_public_stats,
+    fetch_recent_accepted_submissions,
+)
 from recommender.users.platform_service import get_platform_account
 
 
@@ -24,12 +28,46 @@ def sync_leetcode_statistics(
     # Public profile statistics can be imported for a linked profile.
     # is_verified remains false unless a real ownership proof is completed.
     statistics = fetch_public_stats(account.platform_username)
+    try:
+        recent_accepted = fetch_recent_accepted_submissions(
+            account.platform_username,
+            limit=20,
+        )
+        recent_history_error = None
+    except Exception as error:
+        # The recent-submission endpoint is supplementary. A temporary
+        # failure must not prevent the established profile-stat sync.
+        recent_accepted = []
+        recent_history_error = type(error).__name__
+
+    now = datetime.now(timezone.utc)
     snapshot = PlatformStatistic(
         platform_account_id=account.id, **statistics
     )
-    account.last_synced_at = datetime.now(timezone.utc)
+    profile_snapshot = PlatformProfileSnapshot(
+        platform_account_id=account.id,
+        total_solved=statistics["total_solved"],
+        submissions_scanned=len(recent_accepted),
+        accepted_submissions=len(recent_accepted),
+        current_rating=statistics.get("contest_rating"),
+        max_rating=None,
+        current_rank=str(statistics["global_ranking"]) if statistics.get("global_ranking") is not None else None,
+        max_rank=None,
+        contest_count=None,
+        metrics={
+            "problem_history_schema_version": 1,
+            "problem_history_kind": "recent_accepted_only",
+            "history_complete": False,
+            "history_limit": 20,
+            "recent_accepted_problems": recent_accepted,
+            "recent_history_error": recent_history_error,
+        },
+        fetched_at=now,
+    )
+    account.last_synced_at = now
     try:
         db.add(snapshot)
+        db.add(profile_snapshot)
         db.commit()
         db.refresh(snapshot)
     except Exception:

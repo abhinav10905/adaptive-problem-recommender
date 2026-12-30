@@ -14,6 +14,11 @@ from recommender.database.models import (
     UserPreference,
 )
 
+from recommender.ai_agent.service import (
+    build_user_difficulty_model,
+    predict_topic_difficulty,
+)
+
 from recommender.recommendations.service import (
     _get_next_difficulty,
     _get_recent_performance,
@@ -65,6 +70,8 @@ def generate_daily_plan(
         .order_by(Topic.name)
     ).all()
 
+    ai_model_bundle = build_user_difficulty_model(db, user_id)
+
     topic_queues = []
 
     for topic in topics:
@@ -88,11 +95,18 @@ def generate_daily_plan(
             topic.id,
         )
 
-        difficulty, reason = _get_next_difficulty(
+        ai_choice = predict_topic_difficulty(
+            ai_model_bundle,
             mastery_score,
-            recent["recent_accuracy_percentage"],
-            recent["recent_attempts"],
         )
+        if ai_choice is not None:
+            difficulty, reason = ai_choice
+        else:
+            difficulty, reason = _get_next_difficulty(
+                mastery_score,
+                recent["recent_accuracy_percentage"],
+                recent["recent_attempts"],
+            )
 
         priority = (
             (100 - mastery_score)

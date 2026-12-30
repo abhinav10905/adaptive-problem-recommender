@@ -15,6 +15,7 @@ export const navigation = [
   { label: 'Learning Path', icon: BookOpen },
   { label: 'Problems', icon: Code2 },
   { label: 'CodeNudge', icon: Bot },
+  { label: 'AI Agent', icon: Brain },
   { label: 'Daily Planner', icon: CalendarDays },
   { label: 'Revision', icon: Brain },
   { label: 'Analytics', icon: BarChart3 },

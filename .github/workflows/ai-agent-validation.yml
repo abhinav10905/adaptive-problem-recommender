@@ -1,0 +1,52 @@
+name: AI Agent Validation
+
+concurrency:
+  group: ai-agent-validation-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feature/ai-learning-agent]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install backend and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+          python -m pip install pytest scikit-learn
+      - name: Compile backend and tests
+        env:
+          PYTHONPATH: src
+        run: python -m compileall -q src tests
+      - name: Run focused AI and integration tests
+        env:
+          PYTHONPATH: src
+        run: |
+          alembic heads
+          pytest -q tests/test_ai_model_artifact.py tests/test_ai_training_data.py tests/test_codeforces_problem_outcomes.py tests/test_leetcode_recent_history.py
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build

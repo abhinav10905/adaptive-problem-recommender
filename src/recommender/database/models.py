@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    JSON,
     String,
     Text,
     UniqueConstraint,
@@ -556,6 +557,71 @@ class ProblemSubmission(Base):
 
     problem_attempt: Mapped["ProblemAttempt"] = relationship(
         back_populates="submissions",
+    )
+
+
+
+class AIPersonalModel(Base):
+    """Versioned, JSON-serializable model artifact scoped to one APR user."""
+
+    __tablename__ = "ai_personal_models"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+
+    algorithm: Mapped[str] = mapped_column(
+        String(80),
+        nullable=False,
+    )
+
+    artifact_version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+    )
+
+    feature_schema_version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+    )
+
+    training_fingerprint: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+    )
+
+    training_records: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+
+    artifact: Mapped[dict] = mapped_column(
+        JSON,
+        nullable=False,
+    )
+
+    metrics: Mapped[dict] = mapped_column(
+        JSON,
+        nullable=False,
+        default=dict,
+    )
+
+    trained_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
     )
 
 
