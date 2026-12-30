@@ -70,6 +70,91 @@ def _latest_profile_snapshot(
     )
 
 
+def get_user_solved_problem_ids(db: Session, user_id: UUID) -> set[UUID]:
+    """Return catalogue problem IDs with a confirmed solved outcome for this user.
+
+    APR solved attempts are authoritative. External history is included only
+    from active, ownership-verified accounts and only for exact catalogue
+    identity matches: Codeforces external problem IDs and LeetCode title slugs.
+    Aggregate profile counts and incomplete/unknown outcomes are never used.
+    """
+    solved_ids = set(
+        db.scalars(
+            select(ProblemAttempt.problem_id).where(
+                ProblemAttempt.user_id == user_id,
+                ProblemAttempt.is_solved.is_(True),
+            )
+        ).all()
+    )
+
+    accounts = db.scalars(
+        select(PlatformAccount).where(
+            PlatformAccount.user_id == user_id,
+            PlatformAccount.is_active.is_(True),
+            PlatformAccount.is_verified.is_(True),
+        )
+    ).all()
+
+    codeforces_ids: set[str] = set()
+    leetcode_slugs: set[str] = set()
+
+    for account in accounts:
+        platform = (account.platform or "").strip().lower()
+        snapshot = _latest_profile_snapshot(db, account.id)
+        if snapshot is None:
+            continue
+        metrics = snapshot.metrics or {}
+
+        if platform == "codeforces":
+            outcomes = metrics.get("per_problem_outcomes") or []
+            if isinstance(outcomes, list):
+                codeforces_ids.update(
+                    str(item["external_problem_id"])
+                    for item in outcomes
+                    if isinstance(item, dict)
+                    and item.get("status") == "solved"
+                    and item.get("external_problem_id") is not None
+                )
+        elif platform == "leetcode":
+            recent = metrics.get("recent_accepted_problems") or []
+            if isinstance(recent, list):
+                leetcode_slugs.update(
+                    str(item["title_slug"])
+                    for item in recent
+                    if isinstance(item, dict) and item.get("title_slug")
+                )
+
+    # Query by exact external ID in bounded chunks to avoid oversized
+    # parameter lists on SQLite and other databases with bind limits.
+    codeforces_values = sorted(codeforces_ids)
+    for offset in range(0, len(codeforces_values), 500):
+        chunk = codeforces_values[offset:offset + 500]
+        solved_ids.update(
+            db.scalars(
+                select(CodingProblem.id).where(
+                    func.lower(CodingProblem.platform) == "codeforces",
+                    CodingProblem.external_problem_id.in_(chunk),
+                )
+            ).all()
+        )
+
+    if leetcode_slugs:
+        slug_conditions = [
+            CodingProblem.problem_url.ilike(f"%/problems/{slug}/%")
+            for slug in leetcode_slugs
+        ]
+        leetcode_problems = db.scalars(
+            select(CodingProblem.id).where(
+                func.lower(CodingProblem.platform) == "leetcode",
+                CodingProblem.problem_url.is_not(None),
+                or_(*slug_conditions),
+            )
+        ).all()
+        solved_ids.update(leetcode_problems)
+
+    return solved_ids
+
+
 def _platform_overview(db: Session, user_id: UUID) -> list[dict[str, Any]]:
     accounts = db.scalars(
         select(PlatformAccount)
