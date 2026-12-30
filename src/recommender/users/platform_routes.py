@@ -12,6 +12,18 @@ from recommender.users.platform_schemas import (
     PlatformAccountUpdate,
     PlatformAccountResponse,
 )
+from recommender.integrations.codeforces.client import (
+    CodeforcesAPIError,
+    CodeforcesUserNotFoundError,
+)
+from recommender.integrations.leetcode.client import (
+    LeetCodeAPIError,
+    LeetCodeUserNotFoundError,
+)
+from recommender.users.platform_verification import (
+    create_verification_challenge,
+    verify_platform_account_ownership,
+)
 from recommender.users.platform_service import (
     get_platform_accounts,
     get_platform_account,
@@ -115,6 +127,65 @@ def edit_platform_account(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(error),
+        ) from error
+
+
+
+@router.post("/{account_id}/verification-challenge")
+def request_platform_verification(
+    account_id: UUID,
+    db: DbSession,
+    current_user: CurrentUser,
+):
+    try:
+        return create_verification_challenge(
+            db=db,
+            user=current_user,
+            account_id=account_id,
+        )
+    except LookupError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        ) from error
+
+
+@router.post("/{account_id}/verify")
+def verify_platform_ownership(
+    account_id: UUID,
+    db: DbSession,
+    current_user: CurrentUser,
+):
+    try:
+        return verify_platform_account_ownership(
+            db=db,
+            user=current_user,
+            account_id=account_id,
+        )
+    except LookupError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        ) from error
+    except (LeetCodeUserNotFoundError, CodeforcesUserNotFoundError) as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+    except (LeetCodeAPIError, CodeforcesAPIError) as error:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Unable to check the public coding-platform profile right now.",
         ) from error
 
 
