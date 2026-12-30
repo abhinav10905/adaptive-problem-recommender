@@ -71,7 +71,8 @@ class StatementHTMLParser(HTMLParser):
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.target_elements: list[str] = []
+        self.element_stack: list[tuple[str, bool]] = []
+        self.target_depth = 0
         self.target_parts = []
         self.all_parts = []
         self.ignored_depth = 0
@@ -95,13 +96,22 @@ class StatementHTMLParser(HTMLParser):
         id_text = attrs_dict.get("id", "")
         searchable = f"{class_text} {id_text}".lower()
 
-        if any(word in searchable for word in self.TARGET_WORDS):
-            self.target_elements.append(tag)
+        is_target = any(
+            word in searchable for word in self.TARGET_WORDS
+        )
+        void_tags = {
+            "area", "base", "br", "col", "embed", "hr", "img",
+            "input", "link", "meta", "param", "source", "track", "wbr",
+        }
+        if tag not in void_tags:
+            self.element_stack.append((tag, is_target))
+            if is_target:
+                self.target_depth += 1
 
         if tag in {"p", "div", "li", "br", "h1", "h2", "h3"}:
             self.all_parts.append("\n")
 
-            if self.target_elements:
+            if self.target_depth:
                 self.target_parts.append("\n")
 
     def handle_endtag(self, tag):
@@ -118,14 +128,18 @@ class StatementHTMLParser(HTMLParser):
         if tag in {"p", "div", "li", "br", "h1", "h2", "h3"}:
             self.all_parts.append("\n")
 
-            if self.target_elements:
+            if self.target_depth:
                 self.target_parts.append("\n")
 
-        # Only close the matching target element. Closing an ordinary
-        # nested div must not stop statement capture for its parent.
-        for index in range(len(self.target_elements) - 1, -1, -1):
-            if self.target_elements[index] == tag:
-                del self.target_elements[index:]
+        # Pop through the matching element, updating target depth only
+        # for target containers actually closed by this end tag.
+        for index in range(len(self.element_stack) - 1, -1, -1):
+            if self.element_stack[index][0] == tag:
+                closed_elements = self.element_stack[index:]
+                self.target_depth -= sum(
+                    1 for _, is_target in closed_elements if is_target
+                )
+                del self.element_stack[index:]
                 break
 
     def handle_data(self, data):
@@ -142,7 +156,7 @@ class StatementHTMLParser(HTMLParser):
 
         self.all_parts.append(text)
 
-        if self.target_elements:
+        if self.target_depth:
             self.target_parts.append(text)
 
     @staticmethod
