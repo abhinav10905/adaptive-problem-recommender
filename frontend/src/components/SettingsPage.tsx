@@ -534,7 +534,7 @@ export function SettingsPage({ onPreferencesSaved }: { onPreferencesSaved?: () =
       <section className="rounded-2xl border border-slate-800 bg-[#111c2e] p-5">
         <h3 className="font-semibold">About profile linking and synchronization</h3>
         <p className="mt-2 text-sm leading-6 text-slate-400">
-          Google or email/password sign-in authenticates your APR account.
+          Email/password sign-in authenticates your APR account.
           Adding a coding username and URL links a public profile for tracking;
           it does not prove that you own that third-party profile. LeetCode and
           Codeforces public statistics can be synchronized without profile
