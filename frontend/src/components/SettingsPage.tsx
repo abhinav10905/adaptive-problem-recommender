@@ -537,6 +537,14 @@ export function SettingsPage({ onPreferencesSaved }: { onPreferencesSaved?: () =
                             >
                               {verifyingAccountId === account.id ? 'Checking profile...' : 'Verify ownership'}
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleRequestVerification(account)}
+                              disabled={requestingVerificationAccountId === account.id}
+                              className="ml-2 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                            >
+                              {requestingVerificationAccountId === account.id ? 'Generating...' : 'Generate a new token'}
+                            </button>
                           </div>
                         ) : (
                           <button
