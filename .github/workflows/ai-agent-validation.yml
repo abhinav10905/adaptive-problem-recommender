@@ -28,12 +28,14 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m compileall -q src tests
-      - name: Run focused AI and integration tests
+      - name: Validate migration graph and run complete backend test suite
         env:
           PYTHONPATH: src
+          DATABASE_URL: sqlite:///./ci.db
+          JWT_SECRET_KEY: ci-only-secret-key-not-for-production
         run: |
           alembic heads
-          pytest -q tests/test_ai_model_artifact.py tests/test_ai_training_data.py tests/test_codeforces_problem_outcomes.py tests/test_leetcode_recent_history.py
+          pytest -q
 
   frontend:
     runs-on: ubuntu-latest
@@ -47,6 +49,9 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
       - name: Build frontend
         working-directory: frontend
         run: npm run build
