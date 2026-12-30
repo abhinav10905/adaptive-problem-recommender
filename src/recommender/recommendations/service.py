@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from recommender.ai_agent.service import (
     build_user_difficulty_model,
     predict_topic_difficulty,
+    get_user_solved_problem_ids,
 )
 
 from recommender.database.models import (
@@ -419,12 +420,9 @@ def get_difficulty_recommendations(
     if not topics:
         return []
 
-    attempted_problem_ids = (
-        select(ProblemAttempt.problem_id)
-        .where(
-            ProblemAttempt.user_id == user_id
-        )
-    )
+    # Exclude confirmed solved problems, but keep previously attempted
+    # unsolved problems available for further practice.
+    solved_problem_ids = get_user_solved_problem_ids(db, user_id)
 
     # Fit at most one per-user model for this recommendation request.
     ai_model_bundle = build_user_difficulty_model(db, user_id)
@@ -479,16 +477,15 @@ def get_difficulty_recommendations(
             .where(
                 ProblemTopic.topic_id == topic.id,
                 CodingProblem.difficulty == difficulty,
-                CodingProblem.id.not_in(
-                    attempted_problem_ids
-                ),
             )
             .distinct()
         )
 
-        problems = db.scalars(
-            problem_query
-        ).all()
+        problems = [
+            problem
+            for problem in db.scalars(problem_query).all()
+            if problem.id not in solved_problem_ids
+        ]
 
         ranked_problems = _rank_recommended_problems(
             problems=problems,
