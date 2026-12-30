@@ -85,6 +85,7 @@ export default function ProblemsPage({ onAttemptRecorded }: { onAttemptRecorded:
               difficulty: string
               recommendation_reason?: string
               is_preview?: boolean
+              is_completed?: boolean
             }>
           }>
         }>('/learning-paths/my-path')
@@ -102,7 +103,7 @@ export default function ProblemsPage({ onAttemptRecorded }: { onAttemptRecorded:
             recommended_difficulty: topic.recommended_difficulty,
             recommendation_reason: topic.recommendation_reason,
             problems: (topic.problems ?? [])
-              .filter((problem) => !problem.is_preview)
+              .filter((problem) => !problem.is_preview && !problem.is_completed)
               .map((problem) => ({
                 id: problem.problem_id,
                 platform: problem.platform,
