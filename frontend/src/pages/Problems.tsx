@@ -308,7 +308,7 @@ export default function ProblemsPage({ onAttemptRecorded }: { onAttemptRecorded:
         <div className="rounded-2xl border border-red-500/20 bg-red-500/5 p-6"><p className="text-sm text-red-300">{error}</p><button onClick={() => void loadRecommendations()} className="mt-4 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold hover:bg-violet-500">Try again</button></div>
       ) : filteredProblems.length === 0 ? (
         <div className="rounded-2xl border border-slate-800 bg-[#111c2e] p-8 text-center"><BookOpen size={32} className="mx-auto text-slate-500" /><h3 className="mt-3 font-semibold">No matching problems found</h3>
-          <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-400">{problems.length === 0 ? 'There are no unattempted problems at your currently recommended difficulty. Keep your learning path and revision schedule up to date.' : 'Try changing your search or filters to see more recommended problems.'}</p>
+          <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-400">{problems.length === 0 ? 'There are no unsolved problems at your currently recommended difficulty. Keep your learning path and revision schedule up to date.' : 'Try changing your search or filters to see more recommended problems.'}</p>
           <button onClick={clearFilters} className="mt-4 rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800">Clear filters</button>
         </div>
       ) : (
