@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, inspect, or_, select
 from sqlalchemy.orm import Session
 
 from recommender.database.models import (
@@ -43,6 +43,20 @@ def _utc(value: datetime | None) -> str | None:
     if value.tzinfo is None:
         value = value.replace(tzinfo=timezone.utc)
     return value.astimezone(timezone.utc).isoformat()
+
+
+def _artifact_table_exists(db: Session) -> bool:
+    """Return whether the optional persisted-model table exists."""
+    return inspect(db.get_bind()).has_table(AIPersonalModel.__tablename__)
+
+
+def _get_saved_model(db: Session, user_id: UUID) -> AIPersonalModel | None:
+    """Load a saved model only when its optional table is deployed."""
+    if not _artifact_table_exists(db):
+        return None
+    return db.scalar(
+        select(AIPersonalModel).where(AIPersonalModel.user_id == user_id)
+    )
 
 
 def _latest_profile_snapshot(
@@ -486,41 +500,48 @@ def _train_model(
         persisted = False
         persistence_note = ""
         if persist and db is not None and user_id is not None:
-            try:
-                stored = db.scalar(
-                    select(AIPersonalModel).where(
-                        AIPersonalModel.user_id == user_id
-                    )
-                )
-                if stored is None:
-                    stored = AIPersonalModel(
-                        user_id=user_id,
-                        algorithm="RandomForestClassifier",
-                        artifact_version=1,
-                        feature_schema_version=FEATURE_SCHEMA_VERSION,
-                        training_fingerprint=fingerprint,
-                        training_records=len(labels),
-                        artifact=artifact,
-                        metrics=metrics,
-                    )
-                    db.add(stored)
-                else:
-                    stored.algorithm = "RandomForestClassifier"
-                    stored.artifact_version = 1
-                    stored.feature_schema_version = FEATURE_SCHEMA_VERSION
-                    stored.training_fingerprint = fingerprint
-                    stored.training_records = len(labels)
-                    stored.artifact = artifact
-                    stored.metrics = metrics
-                    stored.trained_at = datetime.now(timezone.utc)
-                db.commit()
-                persisted = True
-            except Exception as persist_error:
-                db.rollback()
+            if not _artifact_table_exists(db):
                 persistence_note = (
-                    " Model inference is available for this request, but "
-                    f"database persistence failed ({type(persist_error).__name__})."
+                    " The model was fitted in memory, but the ai_personal_models "
+                    "table is not present. Apply the pending AI model-artifact "
+                    "migration before expecting saved models."
                 )
+            else:
+                try:
+                    stored = db.scalar(
+                        select(AIPersonalModel).where(
+                            AIPersonalModel.user_id == user_id
+                        )
+                    )
+                    if stored is None:
+                        stored = AIPersonalModel(
+                            user_id=user_id,
+                            algorithm="RandomForestClassifier",
+                            artifact_version=1,
+                            feature_schema_version=FEATURE_SCHEMA_VERSION,
+                            training_fingerprint=fingerprint,
+                            training_records=len(labels),
+                            artifact=artifact,
+                            metrics=metrics,
+                        )
+                        db.add(stored)
+                    else:
+                        stored.algorithm = "RandomForestClassifier"
+                        stored.artifact_version = 1
+                        stored.feature_schema_version = FEATURE_SCHEMA_VERSION
+                        stored.training_fingerprint = fingerprint
+                        stored.training_records = len(labels)
+                        stored.artifact = artifact
+                        stored.metrics = metrics
+                        stored.trained_at = datetime.now(timezone.utc)
+                    db.commit()
+                    persisted = True
+                except Exception as persist_error:
+                    db.rollback()
+                    persistence_note = (
+                        " Model inference is available for this request, but "
+                        f"database persistence failed ({type(persist_error).__name__})."
+                    )
 
         result.update({
             "status": "trained_on_demand",
@@ -585,9 +606,7 @@ def analyze_user(
     features, labels, attempt_details = _attempt_training_rows(db, user_id)
     topics = _topic_analysis(db, user_id)
     current_fingerprint = training_fingerprint(features, labels)
-    saved_model = db.scalar(
-        select(AIPersonalModel).where(AIPersonalModel.user_id == user_id)
-    )
+    saved_model = _get_saved_model(db, user_id)
     saved_model_is_current = bool(
         saved_model is not None
         and saved_model.artifact_version == 1
@@ -709,9 +728,7 @@ def build_user_difficulty_model(
     """Load a matching persisted model or train an in-memory fallback."""
     features, labels, details = _attempt_training_rows(db, user_id)
     fingerprint = training_fingerprint(features, labels)
-    stored = db.scalar(
-        select(AIPersonalModel).where(AIPersonalModel.user_id == user_id)
-    )
+    stored = _get_saved_model(db, user_id)
 
     model = None
     if (

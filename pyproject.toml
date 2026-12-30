@@ -15,7 +15,6 @@ dependencies = [
     "pwdlib[argon2]",
     "PyJWT",
     "email-validator",
-    "google-auth",
     "python-multipart",
     "requests",
     "scikit-learn>=1.4,<2",

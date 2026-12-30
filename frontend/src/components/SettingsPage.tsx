@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Unplug,
   UserRound,
+  Copy,
 } from 'lucide-react'
 import api from '../lib/api'
 import {
@@ -25,6 +26,15 @@ const SUPPORTED_PLATFORMS = [
   'codechef',
   'hackerrank',
 ] as const
+
+interface VerificationChallenge {
+  account_id: string
+  platform: string
+  platform_username: string
+  token: string
+  expires_at: string
+  instructions: string
+}
 
 function getProfileUrl(platform: string, username: string): string {
   const handle = encodeURIComponent(username.trim())
@@ -54,6 +64,9 @@ export function SettingsPage({ onPreferencesSaved }: { onPreferencesSaved?: () =
 
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [verificationChallenge, setVerificationChallenge] = useState<VerificationChallenge | null>(null)
+  const [requestingVerificationAccountId, setRequestingVerificationAccountId] = useState<string | null>(null)
+  const [verifyingAccountId, setVerifyingAccountId] = useState<string | null>(null)
 
   const loadAccounts = useCallback(async () => {
     try {
@@ -215,6 +228,63 @@ export function SettingsPage({ onPreferencesSaved }: { onPreferencesSaved?: () =
       )
     } finally {
       setDisconnectingAccountId(null)
+    }
+  }
+
+  async function handleRequestVerification(account: PlatformAccount) {
+    try {
+      setRequestingVerificationAccountId(account.id)
+      setError('')
+      setSuccess('')
+      const response = await api.post<VerificationChallenge>(
+        '/users/me/platform-accounts/' + account.id + '/verification-challenge',
+      )
+      setVerificationChallenge(response.data)
+      setSuccess('Verification challenge generated. Add the token to your public profile, then verify it here.')
+    } catch (requestError) {
+      console.error('Failed to request platform verification:', requestError)
+      setError(
+        getErrorMessage(
+          requestError,
+          'Unable to generate a platform ownership challenge.',
+        ),
+      )
+    } finally {
+      setRequestingVerificationAccountId(null)
+    }
+  }
+
+  async function handleCopyVerificationToken() {
+    if (!verificationChallenge) return
+    try {
+      await navigator.clipboard.writeText(verificationChallenge.token)
+      setSuccess('Verification token copied.')
+    } catch {
+      setError('Clipboard access is unavailable. Select and copy the token manually.')
+    }
+  }
+
+  async function handleVerifyOwnership(account: PlatformAccount) {
+    try {
+      setVerifyingAccountId(account.id)
+      setError('')
+      setSuccess('')
+      await api.post(
+        '/users/me/platform-accounts/' + account.id + '/verify',
+      )
+      setVerificationChallenge(null)
+      setSuccess(account.platform + ' ownership verified successfully.')
+      await loadAccounts()
+    } catch (requestError) {
+      console.error('Failed to verify platform ownership:', requestError)
+      setError(
+        getErrorMessage(
+          requestError,
+          'Unable to verify this platform account. Confirm that the token is visible on the public profile.',
+        ),
+      )
+    } finally {
+      setVerifyingAccountId(null)
     }
   }
 
@@ -426,6 +496,68 @@ export function SettingsPage({ onPreferencesSaved }: { onPreferencesSaved?: () =
                       </button>
                     </div>
                   </div>
+
+                  {account.is_active &&
+                    !account.is_verified &&
+                    ['leetcode', 'codeforces'].includes(account.platform.toLowerCase()) && (
+                      <div className="mt-4 rounded-xl border border-cyan-500/15 bg-cyan-500/5 p-4">
+                        <p className="text-sm font-medium text-cyan-200">
+                          Verify profile ownership
+                        </p>
+                        <p className="mt-1 text-xs leading-5 text-slate-400">
+                          Add a temporary APR token to your public profile. Verified per-problem history can then be considered by your personal AI model.
+                        </p>
+
+                        {verificationChallenge?.account_id === account.id ? (
+                          <div className="mt-3 space-y-3">
+                            <p className="text-xs leading-5 text-slate-300">
+                              {verificationChallenge.instructions}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <code className="min-w-0 flex-1 break-all rounded-lg bg-slate-950 px-3 py-2 text-xs text-cyan-200">
+                                {verificationChallenge.token}
+                              </code>
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyVerificationToken()}
+                                className="flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-200 hover:bg-slate-800"
+                              >
+                                <Copy size={13} />
+                                Copy token
+                              </button>
+                            </div>
+                            <p className="text-xs text-slate-500">
+                              Expires: {formatDate(verificationChallenge.expires_at)}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => void handleVerifyOwnership(account)}
+                              disabled={verifyingAccountId === account.id}
+                              className="rounded-lg bg-cyan-700 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-600 disabled:opacity-50"
+                            >
+                              {verifyingAccountId === account.id ? 'Checking profile...' : 'Verify ownership'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleRequestVerification(account)}
+                              disabled={requestingVerificationAccountId === account.id}
+                              className="ml-2 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                            >
+                              {requestingVerificationAccountId === account.id ? 'Generating...' : 'Generate a new token'}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleRequestVerification(account)}
+                            disabled={requestingVerificationAccountId === account.id}
+                            className="mt-3 rounded-lg border border-cyan-500/30 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/10 disabled:opacity-50"
+                          >
+                            {requestingVerificationAccountId === account.id ? 'Generating token...' : 'Generate verification token'}
+                          </button>
+                        )}
+                      </div>
+                    )}
                 </article>
               )
             })}
@@ -534,7 +666,7 @@ export function SettingsPage({ onPreferencesSaved }: { onPreferencesSaved?: () =
       <section className="rounded-2xl border border-slate-800 bg-[#111c2e] p-5">
         <h3 className="font-semibold">About profile linking and synchronization</h3>
         <p className="mt-2 text-sm leading-6 text-slate-400">
-          Google or email/password sign-in authenticates your APR account.
+          Email/password sign-in authenticates your APR account.
           Adding a coding username and URL links a public profile for tracking;
           it does not prove that you own that third-party profile. LeetCode and
           Codeforces public statistics can be synchronized without profile

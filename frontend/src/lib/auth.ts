@@ -54,21 +54,6 @@ export async function loginUser(
   return userResponse.data
 }
 
-// Exchange a Google Identity Services ID token for an APR access token.
-export async function loginWithGoogle(
-  credential: string,
-): Promise<User> {
-  const response = await api.post<TokenResponse>(
-    '/auth/google',
-    { credential },
-  )
-
-  localStorage.setItem('access_token', response.data.access_token)
-
-  const userResponse = await api.get<User>('/auth/me')
-  return userResponse.data
-}
-
 export async function getCurrentUser(): Promise<User> {
   const response = await api.get<User>('/auth/me')
   return response.data

@@ -71,6 +71,7 @@ class StatementHTMLParser(HTMLParser):
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
+        self.element_stack: list[tuple[str, bool]] = []
         self.target_depth = 0
         self.target_parts = []
         self.all_parts = []
@@ -95,8 +96,17 @@ class StatementHTMLParser(HTMLParser):
         id_text = attrs_dict.get("id", "")
         searchable = f"{class_text} {id_text}".lower()
 
-        if any(word in searchable for word in self.TARGET_WORDS):
-            self.target_depth += 1
+        is_target = any(
+            word in searchable for word in self.TARGET_WORDS
+        )
+        void_tags = {
+            "area", "base", "br", "col", "embed", "hr", "img",
+            "input", "link", "meta", "param", "source", "track", "wbr",
+        }
+        if tag not in void_tags:
+            self.element_stack.append((tag, is_target))
+            if is_target:
+                self.target_depth += 1
 
         if tag in {"p", "div", "li", "br", "h1", "h2", "h3"}:
             self.all_parts.append("\n")
@@ -121,15 +131,16 @@ class StatementHTMLParser(HTMLParser):
             if self.target_depth:
                 self.target_parts.append("\n")
 
-        # A target container ends when its closing element is reached.
-        # Nested target containers are handled by the depth counter.
-        if self.target_depth and tag in {
-            "div",
-            "section",
-            "article",
-            "main",
-        }:
-            self.target_depth -= 1
+        # Pop through the matching element, updating target depth only
+        # for target containers actually closed by this end tag.
+        for index in range(len(self.element_stack) - 1, -1, -1):
+            if self.element_stack[index][0] == tag:
+                closed_elements = self.element_stack[index:]
+                self.target_depth -= sum(
+                    1 for _, is_target in closed_elements if is_target
+                )
+                del self.element_stack[index:]
+                break
 
     def handle_data(self, data):
         if self.ignored_depth:
