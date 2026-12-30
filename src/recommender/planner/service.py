@@ -17,6 +17,7 @@ from recommender.database.models import (
 from recommender.ai_agent.service import (
     build_user_difficulty_model,
     predict_topic_difficulty,
+    get_user_solved_problem_ids,
 )
 
 from recommender.recommendations.service import (
@@ -56,11 +57,9 @@ def generate_daily_plan(
 
     daily_goal = max(1, daily_goal)
 
-    attempted_problem_ids = select(
-        ProblemAttempt.problem_id
-    ).where(
-        ProblemAttempt.user_id == user_id
-    )
+    # Use the same confirmed solved-history rules as the Problem Explorer.
+    # Unsolved attempts remain eligible for another practice session.
+    solved_problem_ids = get_user_solved_problem_ids(db, user_id)
 
     topics = db.scalars(
         select(Topic)
@@ -125,13 +124,15 @@ def generate_daily_plan(
             .where(
                 ProblemTopic.topic_id == topic.id,
                 CodingProblem.difficulty == difficulty,
-                CodingProblem.id.not_in(
-                    attempted_problem_ids
-                ),
             )
             .order_by(CodingProblem.title.asc())
-            .limit(MAX_DAILY_PROBLEMS)
         ).all()
+
+        problems = [
+            problem
+            for problem in problems
+            if problem.id not in solved_problem_ids
+        ][:MAX_DAILY_PROBLEMS]
 
         topic_queues.append(
             {
