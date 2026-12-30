@@ -2,12 +2,10 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Code2, Loader2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import { GoogleSignInButton } from '../components/GoogleSignInButton'
 import { registerUser } from '../lib/auth'
 
 export default function Register() {
   const navigate = useNavigate()
-  const { googleLogin } = useAuth()
 
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
@@ -32,23 +30,6 @@ export default function Register() {
     }
   }
 
-  async function handleGoogleCredential(credential: string) {
-    setError('')
-    setSubmitting(true)
-
-    try {
-      await googleLogin(credential)
-      navigate('/', { replace: true })
-    } catch (requestError) {
-      const message =
-        requestError instanceof Error
-          ? requestError.message
-          : 'Google sign-in failed. Please try again.'
-      setError(message)
-    } finally {
-      setSubmitting(false)
-    }
-  }
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#0b1120] px-4 py-10">
@@ -69,7 +50,7 @@ export default function Register() {
           <div>
             <h2 className="text-xl font-semibold text-white">Create account</h2>
             <p className="mt-1 text-sm text-slate-400">
-              Start with Google or create an account using email and password.
+              Create your account using an email address and password.
             </p>
           </div>
 
@@ -81,14 +62,6 @@ export default function Register() {
               {error}
             </div>
           )}
-
-          <GoogleSignInButton onCredential={handleGoogleCredential} />
-
-          <div className="flex items-center gap-3">
-            <div className="h-px flex-1 bg-slate-800" />
-            <span className="text-xs text-slate-500">OR USE EMAIL</span>
-            <div className="h-px flex-1 bg-slate-800" />
-          </div>
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
