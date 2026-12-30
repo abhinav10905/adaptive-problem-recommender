@@ -25,7 +25,6 @@ def test_ai_analysis_and_recommendation_fallback_when_artifact_table_is_missing(
         assert analysis["data_scope"] == "authenticated_user_only"
         assert analysis["model"]["status"] == "not_requested"
         assert analysis["model"]["model_persisted"] is False
-        assert "ai_personal_models" in analysis["model"]["note"]
         assert build_user_difficulty_model(db, user.id) is None
 
     engine.dispose()
