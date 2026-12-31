@@ -3,11 +3,9 @@ import logging
 from typing import Annotated
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import (
-    OAuth2PasswordBearer,
-    OAuth2PasswordRequestForm,
-)
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.security import OAuth2PasswordBearer
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from recommender.core.security import decode_access_token
@@ -70,18 +68,57 @@ def register(
         )
 
 
+async def _extract_login_credentials(request: Request) -> tuple[str, str]:
+    """Support both OAuth2 form-encoded and JSON login payloads."""
+
+    content_type = request.headers.get("content-type", "").lower()
+
+    if "application/json" in content_type:
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Invalid JSON payload.",
+            )
+
+        try:
+            credentials = UserLogin.model_validate(body)
+        except ValidationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=exc.errors(),
+            )
+
+        return str(credentials.email), credentials.password
+
+    form_data = await request.form()
+    username = form_data.get("username") or form_data.get("email")
+    password = form_data.get("password")
+
+    if not isinstance(username, str) or not isinstance(password, str) or not username.strip() or not password:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Email and password are required.",
+        )
+
+    return username, password
+
+
 @router.post(
     "/login",
     response_model=TokenResponse,
 )
-def login(
-    form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
+async def login(
+    request: Request,
     db: DbSession,
 ):
+    email, password = await _extract_login_credentials(request)
+
     user = authenticate_user(
         db,
-        form_data.username,
-        form_data.password,
+        email,
+        password,
     )
 
     if user is None:

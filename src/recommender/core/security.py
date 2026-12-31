@@ -22,10 +22,16 @@ def verify_password(
     hashed_password: str
 ) -> bool:
     """Verify a password against its stored hash."""
-    return password_hash.verify(
-        plain_password,
-        hashed_password
-    )
+    if not plain_password or not hashed_password:
+        return False
+
+    try:
+        return password_hash.verify(
+            plain_password,
+            hashed_password
+        )
+    except Exception:
+        return False
 
 
 def create_access_token(

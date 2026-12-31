@@ -1,3 +1,4 @@
+import axios from 'axios'
 import api from './api'
 
 export interface User {
@@ -23,35 +24,59 @@ interface TokenResponse {
   token_type: string
 }
 
-// Register a new user using the existing email/password flow.
+export function getAuthErrorMessage(error: unknown, fallback: string): string {
+  if (!axios.isAxiosError(error)) {
+    return fallback
+  }
+
+  if (!error.response) {
+    return 'Unable to reach the server. Please check your connection and API URL.'
+  }
+
+  const detail = error.response.data?.detail
+
+  if (typeof detail === 'string' && detail.trim()) {
+    return detail
+  }
+
+  if (Array.isArray(detail) && detail.length > 0) {
+    const firstMsg = detail[0]?.msg
+    if (typeof firstMsg === 'string' && firstMsg.trim()) {
+      return firstMsg
+    }
+  }
+
+  return fallback
+}
+
+// Register a new user using the email/password flow.
 export async function registerUser(data: RegisterData): Promise<User> {
-  const response = await api.post<User>('/auth/register', data)
+  const response = await api.post<User>('/auth/register', {
+    username: data.username.trim(),
+    email: data.email.trim(),
+    password: data.password,
+  })
   return response.data
 }
 
-// Login using the existing OAuth2 password form.
+// Login and fetch the authenticated user profile.
 export async function loginUser(
   credentials: LoginCredentials,
 ): Promise<User> {
-  const formData = new URLSearchParams()
-
-  formData.append('username', credentials.email)
-  formData.append('password', credentials.password)
-
-  const response = await api.post<TokenResponse>(
-    '/auth/login',
-    formData,
-    {
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-    },
-  )
+  const response = await api.post<TokenResponse>('/auth/login', {
+    email: credentials.email.trim(),
+    password: credentials.password,
+  })
 
   localStorage.setItem('access_token', response.data.access_token)
 
-  const userResponse = await api.get<User>('/auth/me')
-  return userResponse.data
+  try {
+    const userResponse = await api.get<User>('/auth/me')
+    return userResponse.data
+  } catch (error) {
+    localStorage.removeItem('access_token')
+    throw error
+  }
 }
 
 export async function getCurrentUser(): Promise<User> {

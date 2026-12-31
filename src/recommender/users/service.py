@@ -25,9 +25,15 @@ from recommender.users.schemas import (
 def register_user(db: Session, user_data: UserRegister) -> User:
     """Register a new user."""
 
+    username = user_data.username.strip()
+    if len(username) < 3:
+        raise ValueError("Username must contain at least 3 characters.")
+
+    email = str(user_data.email).strip().lower()
+
     existing_username = db.scalar(
         select(User).where(
-            User.username == user_data.username
+            User.username == username
         )
     )
 
@@ -36,7 +42,7 @@ def register_user(db: Session, user_data: UserRegister) -> User:
 
     existing_email = db.scalar(
         select(User).where(
-            User.email == str(user_data.email).lower()
+            User.email == email
         )
     )
 
@@ -44,8 +50,8 @@ def register_user(db: Session, user_data: UserRegister) -> User:
         raise ValueError("Email is already registered.")
 
     new_user = User(
-        username=user_data.username,
-        email=str(user_data.email).lower(),
+        username=username,
+        email=email,
         password_hash=hash_password(user_data.password),
     )
 
@@ -67,9 +73,13 @@ def authenticate_user(
 ) -> User | None:
     """Authenticate a user using email and password."""
 
+    normalized_email = email.strip().lower()
+    if not normalized_email or not password:
+        return None
+
     user = db.scalar(
         select(User).where(
-            User.email == email.lower()
+            User.email == normalized_email
         )
     )
 

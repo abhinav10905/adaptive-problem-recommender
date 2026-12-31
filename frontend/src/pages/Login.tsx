@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { Code2, Loader2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { getAuthErrorMessage } from '../lib/auth'
 
 export default function Login() {
-  const { login } = useAuth()
+  const { user, loading, login } = useAuth()
   const navigate = useNavigate()
 
   const [email, setEmail] = useState('')
@@ -12,16 +13,25 @@ export default function Login() {
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
+  if (!loading && user) {
+    return <Navigate to="/" replace />
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
     setSubmitting(true)
 
     try {
-      await login({ email, password })
+      await login({ email: email.trim(), password })
       navigate('/', { replace: true })
-    } catch {
-      setError('Login failed. Please check your email and password.')
+    } catch (err) {
+      setError(
+        getAuthErrorMessage(
+          err,
+          'Login failed. Please check your email and password.',
+        ),
+      )
     } finally {
       setSubmitting(false)
     }

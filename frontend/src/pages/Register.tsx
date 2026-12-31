@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { Code2, Loader2 } from 'lucide-react'
-import { registerUser } from '../lib/auth'
+import { useAuth } from '../context/AuthContext'
+import { getAuthErrorMessage, registerUser } from '../lib/auth'
 
 export default function Register() {
+  const { user, loading } = useAuth()
   const navigate = useNavigate()
 
   const [username, setUsername] = useState('')
@@ -12,17 +14,28 @@ export default function Register() {
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
+  if (!loading && user) {
+    return <Navigate to="/" replace />
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
     setSubmitting(true)
 
     try {
-      await registerUser({ username, email, password })
+      await registerUser({
+        username: username.trim(),
+        email: email.trim(),
+        password,
+      })
       navigate('/login', { replace: true })
-    } catch {
+    } catch (err) {
       setError(
-        'Registration failed. This email or username may already be in use.',
+        getAuthErrorMessage(
+          err,
+          'Registration failed. This email or username may already be in use.',
+        ),
       )
     } finally {
       setSubmitting(false)
