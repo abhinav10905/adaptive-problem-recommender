@@ -50,6 +50,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void loadUser()
   }, [])
 
+  useEffect(() => {
+    function handleUnauthorized() {
+      logoutUser()
+      setUser(null)
+    }
+
+    window.addEventListener('auth:unauthorized', handleUnauthorized)
+    return () => {
+      window.removeEventListener('auth:unauthorized', handleUnauthorized)
+    }
+  }, [])
+
   async function login(credentials: LoginCredentials) {
     const authenticatedUser = await loginUser(credentials)
     setUser(authenticatedUser)
